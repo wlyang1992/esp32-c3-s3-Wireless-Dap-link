@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -46,6 +46,447 @@ namespace C3DAPLinkTray
         public static extern void el_proxy_change_config(ref ProxyConfig config);
     }
 
+    internal static class I18n
+    {
+        public static string CurrentLang = "en";
+
+        private static readonly Dictionary<string, Dictionary<string, string>> Dict =
+            new Dictionary<string, Dictionary<string, string>>
+        {
+            { "en", new Dictionary<string, string>
+            {
+                { "init", "Status: Initializing..." },
+                { "connecting", "Connecting to {0}..." },
+                { "connected", "Connected: {0}" },
+                { "waiting", "Waiting for device ({0})..." },
+                { "disconnected", "Disconnected, reconnecting in 2s..." },
+                { "uart1_baud", "UART 1 Baudrate (8080)" },
+                { "uart2_baud", "UART 2 Baudrate (8081)" },
+                { "custom_baud", "Custom Baudrate..." },
+                { "reset_target", "Reset Target (nRESET)" },
+                { "pin_config", "Configure GPIO Pins..." },
+                { "web_console", "Open Web Console" },
+                { "discover", "Search LAN Devices..." },
+                { "change_ip", "Set Device IP..." },
+                { "reconnect", "Reconnect Now" },
+                { "autostart", "Start with Windows" },
+                { "driver_dir", "Open Keil Driver Folder" },
+                { "language", "Language" },
+                { "exit", "Exit" },
+                { "started_title", "ESP32-C3 Wireless DAPLink" },
+                { "started_msg", "Running in system tray. Connecting to {0}" },
+                { "baud_ok_title", "UART {0} Baudrate Updated" },
+                { "baud_ok_msg", "Hardware baudrate: {0} bps (saved to NVS)" },
+                { "baud_fail_title", "Baudrate Update Failed" },
+                { "reset_ok_title", "Target Reset" },
+                { "reset_ok_msg", "Sent nRESET pulse (50ms)" },
+                { "reset_fail_title", "Reset Failed" },
+                { "net_err", "Cannot reach device: {0}" },
+                { "autostart_on_title", "Auto-Start Enabled" },
+                { "autostart_on_msg", "Will launch silently in tray on Windows startup" },
+                { "autostart_off_title", "Auto-Start Disabled" },
+                { "autostart_off_msg", "Removed from Windows startup" },
+                { "autostart_err", "Failed to change auto-start" },
+                { "driver_missing", "Driver folder not found: {0}" },
+                { "custom_baud_title", "UART {0} Custom Baudrate" },
+                { "custom_baud_prompt", "Enter baudrate (9600 ~ 2500000):" },
+                { "apply", "Apply" },
+                { "invalid_input", "Invalid Input" },
+                { "invalid_baud_msg", "Please enter an integer between 9600 and 2500000" },
+                { "discover_title", "Search LAN ESP32-C3 Devices" },
+                { "discover_scanning", "Broadcasting UDP discovery (approx. 1s)..." },
+                { "discover_none", "No devices found (ensure C3 is online on the same LAN)" },
+                { "discover_found", "Found {0} device(s). Double-click or select to connect:" },
+                { "rescan", "Rescan" },
+                { "connect_sel", "Connect Selected" },
+                { "switched_title", "Device Switched" },
+                { "switched_msg", "Connecting to {0}" },
+                { "ip_title", "Set ESP32-C3 Device IP" },
+                { "ip_prompt", "Enter ESP32-C3 LAN IP address:" },
+                { "save_reconnect", "Save & Reconnect" },
+                { "pin_title", "ESP32-C3 GPIO Pin Configuration" },
+                { "pin_header", "Device: {0} (live from C3)" },
+                { "pin_read_fail", "Cannot read pins from {0}. Ensure device is online.\n\nDetails: {1}" },
+                { "pin_incomplete", "Incomplete pin data returned. Please update C3 firmware." },
+                { "pin_reload", "Reload" },
+                { "pin_save", "Save & Reboot C3" },
+                { "pin_conflict_title", "Pin Conflict" },
+                { "pin_conflict_msg", "GPIO {0} is assigned to multiple functions!" },
+                { "pin_saved_title", "Pins Saved" },
+                { "pin_saved_msg", "C3 is rebooting with new pins and will reconnect..." },
+                { "pin_reject", "Device rejected pin configuration." },
+                { "pin_u1tx", "UART 1 TX (Port 8080):" },
+                { "pin_u1rx", "UART 1 RX (Port 8080):" },
+                { "pin_nrst", "SWD nRESET:" },
+                { "pin_clk", "SWD SWCLK:" },
+                { "pin_dio", "SWD SWDIO:" },
+                { "pin_u2tx", "UART 2 TX (Port 8081):" },
+                { "pin_u2rx", "UART 2 RX (Port 8081):" }
+            } },
+            { "zh", new Dictionary<string, string>
+            {
+                { "init", "状态: 正在初始化..." },
+                { "connecting", "正在连接 {0}..." },
+                { "connected", "已连接: {0}" },
+                { "waiting", "等待设备上线 ({0})..." },
+                { "disconnected", "已断开，2 秒后自动重连..." },
+                { "uart1_baud", "串口 1 波特率 (8080)" },
+                { "uart2_baud", "串口 2 波特率 (8081)" },
+                { "custom_baud", "自定义波特率..." },
+                { "reset_target", "一键复位目标板 (nRESET)" },
+                { "pin_config", "配置硬件管脚..." },
+                { "web_console", "打开网页控制台" },
+                { "discover", "搜索局域网设备..." },
+                { "change_ip", "修改设备 IP..." },
+                { "reconnect", "立即重连" },
+                { "autostart", "开机自启" },
+                { "driver_dir", "打开 Keil 驱动目录" },
+                { "language", "语言 (Language)" },
+                { "exit", "退出" },
+                { "started_title", "ESP32-C3 Wireless DAPLink" },
+                { "started_msg", "已在右下角托盘静默运行，正在自动连接 {0}" },
+                { "baud_ok_title", "串口 {0} 波特率已切换" },
+                { "baud_ok_msg", "当前硬件波特率: {0} bps (已掉电保存)" },
+                { "baud_fail_title", "切换失败" },
+                { "reset_ok_title", "目标板复位" },
+                { "reset_ok_msg", "已发送 nRESET 硬件复位脉冲 (50ms)" },
+                { "reset_fail_title", "复位失败" },
+                { "net_err", "无法连接设备: {0}" },
+                { "autostart_on_title", "开机自启已开启" },
+                { "autostart_on_msg", "下次开机将自动在托盘静默运行" },
+                { "autostart_off_title", "开机自启已关闭" },
+                { "autostart_off_msg", "已取消开机自动启动" },
+                { "autostart_err", "设置开机自启失败" },
+                { "driver_missing", "驱动目录不存在: {0}" },
+                { "custom_baud_title", "串口 {0} 自定义波特率" },
+                { "custom_baud_prompt", "请输入波特率 (9600 ~ 2500000):" },
+                { "apply", "应用" },
+                { "invalid_input", "输入无效" },
+                { "invalid_baud_msg", "请输入 9600 ~ 2500000 之间的整数" },
+                { "discover_title", "搜索局域网 ESP32-C3 设备" },
+                { "discover_scanning", "正在广播搜索局域网设备 (约 1 秒)..." },
+                { "discover_none", "未发现设备（请确认 C3 已在线且与电脑在同一局域网）" },
+                { "discover_found", "发现 {0} 台设备，双击或选中后点连接：" },
+                { "rescan", "重新搜索" },
+                { "connect_sel", "连接选中设备" },
+                { "switched_title", "已切换设备" },
+                { "switched_msg", "正在连接新设备: {0}" },
+                { "ip_title", "修改 ESP32-C3 设备 IP" },
+                { "ip_prompt", "请输入 ESP32-C3 的局域网 IP 地址:" },
+                { "save_reconnect", "保存并重连" },
+                { "pin_title", "ESP32-C3 硬件管脚配置" },
+                { "pin_header", "当前设备: {0}（已从 C3 实时读取）" },
+                { "pin_read_fail", "无法从设备 ({0}) 读取管脚，请确认设备已在线。\n\n详情: {1}" },
+                { "pin_incomplete", "设备返回的管脚数据不完整，请更新 C3 固件。" },
+                { "pin_reload", "重新读取" },
+                { "pin_save", "保存并重启 C3" },
+                { "pin_conflict_title", "管脚冲突" },
+                { "pin_conflict_msg", "GPIO {0} 被重复分配给了多个功能，请修改！" },
+                { "pin_saved_title", "管脚已保存" },
+                { "pin_saved_msg", "C3 正在重启并按新管脚重新初始化..." },
+                { "pin_reject", "设备拒绝了该管脚配置。" },
+                { "pin_u1tx", "串口 1 TX (端口 8080):" },
+                { "pin_u1rx", "串口 1 RX (端口 8080):" },
+                { "pin_nrst", "SWD nRESET (复位):" },
+                { "pin_clk", "SWD SWCLK (时钟):" },
+                { "pin_dio", "SWD SWDIO (数据):" },
+                { "pin_u2tx", "串口 2 TX (端口 8081):" },
+                { "pin_u2rx", "串口 2 RX (端口 8081):" }
+            } },
+            { "ru", new Dictionary<string, string>
+            {
+                { "init", "Статус: Инициализация..." },
+                { "connecting", "Подключение к {0}..." },
+                { "connected", "Подключено: {0}" },
+                { "waiting", "Ожидание устройства ({0})..." },
+                { "disconnected", "Отключено, повтор через 2с..." },
+                { "uart1_baud", "UART 1 Скорость (8080)" },
+                { "uart2_baud", "UART 2 Скорость (8081)" },
+                { "custom_baud", "Своя скорость..." },
+                { "reset_target", "Сброс цели (nRESET)" },
+                { "pin_config", "Настройка пинов GPIO..." },
+                { "web_console", "Открыть веб-консоль" },
+                { "discover", "Поиск устройств в сети..." },
+                { "change_ip", "Изменить IP устройства..." },
+                { "reconnect", "Переподключить" },
+                { "autostart", "Автозапуск с Windows" },
+                { "driver_dir", "Папка драйвера Keil" },
+                { "language", "Язык (Language)" },
+                { "exit", "Выход" },
+                { "started_title", "ESP32-C3 Wireless DAPLink" },
+                { "started_msg", "Работает в трее. Подключение к {0}" },
+                { "baud_ok_title", "UART {0} Скорость изменена" },
+                { "baud_ok_msg", "Текущая скорость: {0} bps (сохранено)" },
+                { "baud_fail_title", "Ошибка смены скорости" },
+                { "reset_ok_title", "Сброс цели" },
+                { "reset_ok_msg", "Отправлен импульс nRESET (50мс)" },
+                { "reset_fail_title", "Ошибка сброса" },
+                { "net_err", "Устройство недоступно: {0}" },
+                { "autostart_on_title", "Автозапуск включён" },
+                { "autostart_on_msg", "Программа будет запускаться с Windows" },
+                { "autostart_off_title", "Автозапуск отключён" },
+                { "autostart_off_msg", "Удалено из автозагрузки Windows" },
+                { "autostart_err", "Ошибка настройки автозапуска" },
+                { "driver_missing", "Папка драйвера не найдена: {0}" },
+                { "custom_baud_title", "UART {0} Своя скорость" },
+                { "custom_baud_prompt", "Введите скорость (9600 ~ 2500000):" },
+                { "apply", "Применить" },
+                { "invalid_input", "Неверный ввод" },
+                { "invalid_baud_msg", "Введите число от 9600 до 2500000" },
+                { "discover_title", "Поиск ESP32-C3 в локальной сети" },
+                { "discover_scanning", "Поиск устройств по UDP (около 1с)..." },
+                { "discover_none", "Устройства не найдены (проверьте сеть)" },
+                { "discover_found", "Найдено устройств: {0}. Выберите для подключения:" },
+                { "rescan", "Обновить" },
+                { "connect_sel", "Подключить" },
+                { "switched_title", "Устройство изменено" },
+                { "switched_msg", "Подключение к {0}" },
+                { "ip_title", "IP-адрес ESP32-C3" },
+                { "ip_prompt", "Введите локальный IP ESP32-C3:" },
+                { "save_reconnect", "Сохранить" },
+                { "pin_title", "Настройка пинов GPIO ESP32-C3" },
+                { "pin_header", "Устройство: {0} (считано с C3)" },
+                { "pin_read_fail", "Не удалось считать пины с {0}.\n\nОшибка: {1}" },
+                { "pin_incomplete", "Неполные данные пинов. Обновите прошивку C3." },
+                { "pin_reload", "Считать" },
+                { "pin_save", "Сохранить и перезагрузить" },
+                { "pin_conflict_title", "Конфликт пинов" },
+                { "pin_conflict_msg", "GPIO {0} назначен на несколько функций!" },
+                { "pin_saved_title", "Пины сохранены" },
+                { "pin_saved_msg", "C3 перезагружается с новыми пинами..." },
+                { "pin_reject", "Устройство отклонило конфигурацию пинов." },
+                { "pin_u1tx", "UART 1 TX (Порт 8080):" },
+                { "pin_u1rx", "UART 1 RX (Порт 8080):" },
+                { "pin_nrst", "SWD nRESET:" },
+                { "pin_clk", "SWD SWCLK:" },
+                { "pin_dio", "SWD SWDIO:" },
+                { "pin_u2tx", "UART 2 TX (Порт 8081):" },
+                { "pin_u2rx", "UART 2 RX (Порт 8081):" }
+            } },
+            { "ja", new Dictionary<string, string>
+            {
+                { "init", "状態: 初期化中..." },
+                { "connecting", "{0} に接続中..." },
+                { "connected", "接続済み: {0}" },
+                { "waiting", "デバイス待機中 ({0})..." },
+                { "disconnected", "切断されました。2秒後に再接続..." },
+                { "uart1_baud", "UART 1 ボーレート (8080)" },
+                { "uart2_baud", "UART 2 ボーレート (8081)" },
+                { "custom_baud", "カスタムボーレート..." },
+                { "reset_target", "ターゲットリセット (nRESET)" },
+                { "pin_config", "GPIO ピン設定..." },
+                { "web_console", "Web コンソールを開く" },
+                { "discover", "LAN デバイスを検索..." },
+                { "change_ip", "デバイス IP を変更..." },
+                { "reconnect", "今すぐ再接続" },
+                { "autostart", "Windows 起動時に自動実行" },
+                { "driver_dir", "Keil ドライバフォルダを開く" },
+                { "language", "言語 (Language)" },
+                { "exit", "終了" },
+                { "started_title", "ESP32-C3 Wireless DAPLink" },
+                { "started_msg", "トレイで実行中。{0} に接続しています" },
+                { "baud_ok_title", "UART {0} ボーレート変更完了" },
+                { "baud_ok_msg", "現在: {0} bps (NVS保存済み)" },
+                { "baud_fail_title", "変更失敗" },
+                { "reset_ok_title", "ターゲットリセット" },
+                { "reset_ok_msg", "nRESET パルス送信完了 (50ms)" },
+                { "reset_fail_title", "リセット失敗" },
+                { "net_err", "デバイスに接続できません: {0}" },
+                { "autostart_on_title", "自動起動を有効化" },
+                { "autostart_on_msg", "次回起動時からトレイで自動実行されます" },
+                { "autostart_off_title", "自動起動を無効化" },
+                { "autostart_off_msg", "スタートアップから削除しました" },
+                { "autostart_err", "自動起動の設定に失敗しました" },
+                { "driver_missing", "ドライバフォルダが見つかりません: {0}" },
+                { "custom_baud_title", "UART {0} カスタムボーレート" },
+                { "custom_baud_prompt", "ボーレートを入力 (9600 ~ 2500000):" },
+                { "apply", "適用" },
+                { "invalid_input", "入力エラー" },
+                { "invalid_baud_msg", "9600 ～ 2500000 の整数を入力してください" },
+                { "discover_title", "LAN 内 ESP32-C3 デバイス検索" },
+                { "discover_scanning", "UDP ブロードキャスト検索中 (約1秒)..." },
+                { "discover_none", "デバイスが見つかりません (同一LANか確認してください)" },
+                { "discover_found", "{0} 台発見。選択して接続してください:" },
+                { "rescan", "再検索" },
+                { "connect_sel", "接続" },
+                { "switched_title", "デバイス切替" },
+                { "switched_msg", "{0} に接続中" },
+                { "ip_title", "ESP32-C3 IP アドレス設定" },
+                { "ip_prompt", "ESP32-C3 の LAN IP を入力:" },
+                { "save_reconnect", "保存して再接続" },
+                { "pin_title", "ESP32-C3 GPIO ピン設定" },
+                { "pin_header", "対象: {0} (C3から取得済み)" },
+                { "pin_read_fail", "{0} からピン設定を読み込めません。\n\n詳細: {1}" },
+                { "pin_incomplete", "ピンデータが不完全です。ファームウェアを更新してください。" },
+                { "pin_reload", "再読込" },
+                { "pin_save", "保存して再起動" },
+                { "pin_conflict_title", "ピン競合" },
+                { "pin_conflict_msg", "GPIO {0} が重複して割り当てられています！" },
+                { "pin_saved_title", "ピン設定を保存" },
+                { "pin_saved_msg", "C3 は新しいピン設定で再起動しています..." },
+                { "pin_reject", "デバイスがピン設定を拒否しました。" },
+                { "pin_u1tx", "UART 1 TX (Port 8080):" },
+                { "pin_u1rx", "UART 1 RX (Port 8080):" },
+                { "pin_nrst", "SWD nRESET:" },
+                { "pin_clk", "SWD SWCLK:" },
+                { "pin_dio", "SWD SWDIO:" },
+                { "pin_u2tx", "UART 2 TX (Port 8081):" },
+                { "pin_u2rx", "UART 2 RX (Port 8081):" }
+            } },
+            { "de", new Dictionary<string, string>
+            {
+                { "init", "Status: Initialisierung..." },
+                { "connecting", "Verbinde mit {0}..." },
+                { "connected", "Verbunden: {0}" },
+                { "waiting", "Warte auf Gerät ({0})..." },
+                { "disconnected", "Getrennt, Neuverbindung in 2s..." },
+                { "uart1_baud", "UART 1 Baudrate (8080)" },
+                { "uart2_baud", "UART 2 Baudrate (8081)" },
+                { "custom_baud", "Benutzerdefinierte Baudrate..." },
+                { "reset_target", "Ziel zurücksetzen (nRESET)" },
+                { "pin_config", "GPIO-Pins konfigurieren..." },
+                { "web_console", "Web-Konsole öffnen" },
+                { "discover", "LAN-Geräte suchen..." },
+                { "change_ip", "Geräte-IP ändern..." },
+                { "reconnect", "Jetzt neu verbinden" },
+                { "autostart", "Mit Windows starten" },
+                { "driver_dir", "Keil-Treiberordner öffnen" },
+                { "language", "Sprache (Language)" },
+                { "exit", "Beenden" },
+                { "started_title", "ESP32-C3 Wireless DAPLink" },
+                { "started_msg", "Läuft im Infobereich. Verbinde mit {0}" },
+                { "baud_ok_title", "UART {0} Baudrate aktualisiert" },
+                { "baud_ok_msg", "Aktuell: {0} bps (im NVS gespeichert)" },
+                { "baud_fail_title", "Änderung fehlgeschlagen" },
+                { "reset_ok_title", "Ziel-Reset" },
+                { "reset_ok_msg", "nRESET-Impuls gesendet (50ms)" },
+                { "reset_fail_title", "Reset fehlgeschlagen" },
+                { "net_err", "Gerät nicht erreichbar: {0}" },
+                { "autostart_on_title", "Autostart aktiviert" },
+                { "autostart_on_msg", "Startet künftig automatisch mit Windows" },
+                { "autostart_off_title", "Autostart deaktiviert" },
+                { "autostart_off_msg", "Aus Windows-Autostart entfernt" },
+                { "autostart_err", "Autostart-Einstellung fehlgeschlagen" },
+                { "driver_missing", "Treiberordner nicht gefunden: {0}" },
+                { "custom_baud_title", "UART {0} Eigene Baudrate" },
+                { "custom_baud_prompt", "Baudrate eingeben (9600 ~ 2500000):" },
+                { "apply", "Übernehmen" },
+                { "invalid_input", "Ungültige Eingabe" },
+                { "invalid_baud_msg", "Bitte Zahl zwischen 9600 und 2500000 eingeben" },
+                { "discover_title", "ESP32-C3 Geräte im LAN suchen" },
+                { "discover_scanning", "UDP-Suche läuft (ca. 1s)..." },
+                { "discover_none", "Keine Geräte gefunden (gleiches LAN prüfen)" },
+                { "discover_found", "{0} Gerät(e) gefunden. Zum Verbinden wählen:" },
+                { "rescan", "Neu suchen" },
+                { "connect_sel", "Verbinden" },
+                { "switched_title", "Gerät gewechselt" },
+                { "switched_msg", "Verbinde mit {0}" },
+                { "ip_title", "ESP32-C3 Geräte-IP festlegen" },
+                { "ip_prompt", "LAN-IP-Adresse des ESP32-C3 eingeben:" },
+                { "save_reconnect", "Speichern" },
+                { "pin_title", "ESP32-C3 GPIO-Pin-Konfiguration" },
+                { "pin_header", "Gerät: {0} (live vom C3 gelesen)" },
+                { "pin_read_fail", "Pins von {0} nicht lesbar.\n\nDetails: {1}" },
+                { "pin_incomplete", "Unvollständige Pin-Daten. Firmware aktualisieren." },
+                { "pin_reload", "Neu laden" },
+                { "pin_save", "Speichern & Neustart" },
+                { "pin_conflict_title", "Pin-Konflikt" },
+                { "pin_conflict_msg", "GPIO {0} ist mehrfach zugewiesen!" },
+                { "pin_saved_title", "Pins gespeichert" },
+                { "pin_saved_msg", "C3 startet mit neuen Pins neu..." },
+                { "pin_reject", "Gerät hat Pin-Konfiguration abgelehnt." },
+                { "pin_u1tx", "UART 1 TX (Port 8080):" },
+                { "pin_u1rx", "UART 1 RX (Port 8080):" },
+                { "pin_nrst", "SWD nRESET:" },
+                { "pin_clk", "SWD SWCLK:" },
+                { "pin_dio", "SWD SWDIO:" },
+                { "pin_u2tx", "UART 2 TX (Port 8081):" },
+                { "pin_u2rx", "UART 2 RX (Port 8081):" }
+            } },
+            { "es", new Dictionary<string, string>
+            {
+                { "init", "Estado: Inicializando..." },
+                { "connecting", "Conectando a {0}..." },
+                { "connected", "Conectado: {0}" },
+                { "waiting", "Esperando dispositivo ({0})..." },
+                { "disconnected", "Desconectado, reintentando en 2s..." },
+                { "uart1_baud", "UART 1 Baudios (8080)" },
+                { "uart2_baud", "UART 2 Baudios (8081)" },
+                { "custom_baud", "Baudios personalizados..." },
+                { "reset_target", "Reiniciar objetivo (nRESET)" },
+                { "pin_config", "Configurar pines GPIO..." },
+                { "web_console", "Abrir consola web" },
+                { "discover", "Buscar dispositivos LAN..." },
+                { "change_ip", "Cambiar IP del dispositivo..." },
+                { "reconnect", "Reconectar ahora" },
+                { "autostart", "Iniciar con Windows" },
+                { "driver_dir", "Abrir carpeta driver Keil" },
+                { "language", "Idioma (Language)" },
+                { "exit", "Salir" },
+                { "started_title", "ESP32-C3 Wireless DAPLink" },
+                { "started_msg", "En bandeja del sistema. Conectando a {0}" },
+                { "baud_ok_title", "UART {0} Baudios actualizados" },
+                { "baud_ok_msg", "Velocidad actual: {0} bps (guardado)" },
+                { "baud_fail_title", "Error al cambiar baudios" },
+                { "reset_ok_title", "Reinicio de objetivo" },
+                { "reset_ok_msg", "Pulso nRESET enviado (50ms)" },
+                { "reset_fail_title", "Error de reinicio" },
+                { "net_err", "No se puede conectar al dispositivo: {0}" },
+                { "autostart_on_title", "Inicio automático activado" },
+                { "autostart_on_msg", "Se ejecutará al iniciar Windows" },
+                { "autostart_off_title", "Inicio automático desactivado" },
+                { "autostart_off_msg", "Eliminado del inicio de Windows" },
+                { "autostart_err", "Error al configurar inicio automático" },
+                { "driver_missing", "Carpeta no encontrada: {0}" },
+                { "custom_baud_title", "UART {0} Baudios personalizados" },
+                { "custom_baud_prompt", "Ingrese baudios (9600 ~ 2500000):" },
+                { "apply", "Aplicar" },
+                { "invalid_input", "Entrada inválida" },
+                { "invalid_baud_msg", "Ingrese un número entre 9600 y 2500000" },
+                { "discover_title", "Buscar dispositivos ESP32-C3 en LAN" },
+                { "discover_scanning", "Buscando dispositivos por UDP (~1s)..." },
+                { "discover_none", "No se encontraron dispositivos en la LAN" },
+                { "discover_found", "{0} dispositivo(s) encontrado(s). Seleccione:" },
+                { "rescan", "Buscar" },
+                { "connect_sel", "Conectar" },
+                { "switched_title", "Dispositivo cambiado" },
+                { "switched_msg", "Conectando a {0}" },
+                { "ip_title", "IP del dispositivo ESP32-C3" },
+                { "ip_prompt", "Ingrese la IP LAN del ESP32-C3:" },
+                { "save_reconnect", "Guardar" },
+                { "pin_title", "Configuración de pines GPIO ESP32-C3" },
+                { "pin_header", "Dispositivo: {0} (leído del C3)" },
+                { "pin_read_fail", "No se pudieron leer los pines de {0}.\n\nDetalle: {1}" },
+                { "pin_incomplete", "Datos incompletos. Actualice el firmware." },
+                { "pin_reload", "Recargar" },
+                { "pin_save", "Guardar y reiniciar" },
+                { "pin_conflict_title", "Conflicto de pines" },
+                { "pin_conflict_msg", "¡GPIO {0} está asignado a varias funciones!" },
+                { "pin_saved_title", "Pines guardados" },
+                { "pin_saved_msg", "El C3 se está reiniciando con los nuevos pines..." },
+                { "pin_reject", "El dispositivo rechazó la configuración." },
+                { "pin_u1tx", "UART 1 TX (Puerto 8080):" },
+                { "pin_u1rx", "UART 1 RX (Puerto 8080):" },
+                { "pin_nrst", "SWD nRESET:" },
+                { "pin_clk", "SWD SWCLK:" },
+                { "pin_dio", "SWD SWDIO:" },
+                { "pin_u2tx", "UART 2 TX (Puerto 8081):" },
+                { "pin_u2rx", "UART 2 RX (Puerto 8081):" }
+            } }
+        };
+
+        public static string T(string key, params object[] args)
+        {
+            Dictionary<string, string> table;
+            if (!Dict.TryGetValue(CurrentLang, out table))
+                table = Dict["en"];
+            string val;
+            if (!table.TryGetValue(key, out val))
+                val = Dict["en"].TryGetValue(key, out val) ? val : key;
+            return (args != null && args.Length > 0) ? string.Format(val, args) : val;
+        }
+    }
+
     public class TrayApp : ApplicationContext
     {
         [DllImport("user32.dll", SetLastError = true)]
@@ -53,8 +494,6 @@ namespace C3DAPLinkTray
 
         private readonly Control _uiInvoker;
         private readonly NotifyIcon _trayIcon;
-        private readonly ToolStripMenuItem _statusItem;
-        private readonly ToolStripMenuItem _autoStartItem;
         private readonly Icon _iconConnected;
         private readonly Icon _iconDisconnected;
         private readonly IntPtr _hIconConnected;
@@ -63,7 +502,23 @@ namespace C3DAPLinkTray
         private const string AutoStartRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string AutoStartValueName = "C3DAPLinkTray";
 
-        // 必须保持委托引用，防止被 GC 回收导致原生回调崩溃
+        private ToolStripMenuItem _statusItem;
+        private ToolStripMenuItem _baudMenu1;
+        private ToolStripMenuItem _baudMenu2;
+        private ToolStripMenuItem _customBaud1Item;
+        private ToolStripMenuItem _customBaud2Item;
+        private ToolStripMenuItem _resetItem;
+        private ToolStripMenuItem _pinItem;
+        private ToolStripMenuItem _webItem;
+        private ToolStripMenuItem _discoverItem;
+        private ToolStripMenuItem _ipItem;
+        private ToolStripMenuItem _reconnectItem;
+        private ToolStripMenuItem _autoStartItem;
+        private ToolStripMenuItem _driverItem;
+        private ToolStripMenuItem _langMenu;
+        private ToolStripMenuItem _exitItem;
+        private readonly Dictionary<string, ToolStripMenuItem> _langItems = new Dictionary<string, ToolStripMenuItem>();
+
         private readonly OnProxyDisconnectCallback _disconnectCallback;
 
         private string _deviceIp = "192.168.50.242";
@@ -71,62 +526,36 @@ namespace C3DAPLinkTray
         private volatile bool _running = true;
         private volatile bool _forceReconnect = false;
         private bool _lastUiConnected = false;
-        private string _lastUiStatus = "";
+        private string _lastStatusKey = "init";
+        private string _lastStatusArg = "";
         private readonly object _proxyLock = new object();
 
         public TrayApp()
         {
-            // 强制在主 UI 线程创建真实 Win32 句柄，彻底杜绝后台线程非法操作 NotifyIcon 导致 explorer.exe 崩溃
             _uiInvoker = new Control();
             var unusedHandle = _uiInvoker.Handle;
 
             _configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.txt");
             LoadConfig();
 
-            _hIconConnected = CreateEsp32HIcon(Color.FromArgb(34, 197, 94));      // 绿色：已连接
-            _hIconDisconnected = CreateEsp32HIcon(Color.FromArgb(239, 68, 68));   // 红色：断线/重连中
+            _hIconConnected = CreateEsp32HIcon(Color.FromArgb(34, 197, 94));
+            _hIconDisconnected = CreateEsp32HIcon(Color.FromArgb(239, 68, 68));
             _iconConnected = Icon.FromHandle(_hIconConnected);
             _iconDisconnected = Icon.FromHandle(_hIconDisconnected);
 
-            _statusItem = new ToolStripMenuItem("状态: 正在初始化...") { Enabled = false };
-
-            var baudMenu1 = BuildBaudMenu("串口 1 波特率 (8080)", 1);
-            var baudMenu2 = BuildBaudMenu("串口 2 波特率 (8081)", 2);
-
-            _autoStartItem = new ToolStripMenuItem("开机自启")
-            {
-                CheckOnClick = true,
-                Checked = IsAutoStartEnabled()
-            };
-            _autoStartItem.Click += (s, e) => ToggleAutoStart(_autoStartItem.Checked);
-
-            var menu = new ContextMenuStrip();
-            menu.Items.Add(_statusItem);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(baudMenu1);
-            menu.Items.Add(baudMenu2);
-            menu.Items.Add("一键复位目标板 (nRESET)", null, (s, e) => ResetTarget());
-            menu.Items.Add("配置硬件管脚...", null, (s, e) => PromptPinConfig());
-            menu.Items.Add("打开网页控制台", null, (s, e) => OpenWebConsole());
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("搜索局域网设备...", null, (s, e) => PromptDiscoverDevices());
-            menu.Items.Add("修改设备 IP...", null, (s, e) => PromptChangeIp());
-            menu.Items.Add("立即重连", null, (s, e) => TriggerReconnect());
-            menu.Items.Add(_autoStartItem);
-            menu.Items.Add("打开 Keil 驱动目录", null, (s, e) => OpenDriverFolder());
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("退出", null, (s, e) => ExitApp());
+            var menu = BuildContextMenu();
 
             _trayIcon = new NotifyIcon
             {
                 Icon = _iconDisconnected,
-                Text = "ESP32-C3 Wireless DAPLink (连接中...)",
+                Text = "ESP32-C3 Wireless DAPLink",
                 ContextMenuStrip = menu,
                 Visible = true
             };
             _trayIcon.DoubleClick += (s, e) => OpenWebConsole();
 
-            // 初始化 elaphureLinkProxy 核心库
+            ApplyLanguageText();
+
             _disconnectCallback = OnProxyDisconnected;
             try
             {
@@ -137,30 +566,132 @@ namespace C3DAPLinkTray
             }
             catch (Exception ex)
             {
-                MessageBox.Show("初始化 elaphureLinkProxy.dll 失败:\n" + ex.Message,
+                MessageBox.Show("Failed to initialize elaphureLinkProxy.dll:\n" + ex.Message,
                     "C3 Wireless DAPLink", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 ExitApp();
                 return;
             }
 
-            // 启动后台自动重连守护线程
             var guardThread = new Thread(ReconnectLoop) { IsBackground = true };
             guardThread.Start();
 
-            ShowBalloon("ESP32-C3 Wireless DAPLink", "已在右下角托盘静默运行，正在自动连接 " + _deviceIp);
+            ShowBalloon(I18n.T("started_title"), I18n.T("started_msg", _deviceIp));
+        }
+
+        private ContextMenuStrip BuildContextMenu()
+        {
+            _statusItem = new ToolStripMenuItem { Enabled = false };
+            _baudMenu1 = BuildBaudMenu(1, out _customBaud1Item);
+            _baudMenu2 = BuildBaudMenu(2, out _customBaud2Item);
+            _resetItem = new ToolStripMenuItem("", null, (s, e) => ResetTarget());
+            _pinItem = new ToolStripMenuItem("", null, (s, e) => PromptPinConfig());
+            _webItem = new ToolStripMenuItem("", null, (s, e) => OpenWebConsole());
+            _discoverItem = new ToolStripMenuItem("", null, (s, e) => PromptDiscoverDevices());
+            _ipItem = new ToolStripMenuItem("", null, (s, e) => PromptChangeIp());
+            _reconnectItem = new ToolStripMenuItem("", null, (s, e) => TriggerReconnect());
+
+            _autoStartItem = new ToolStripMenuItem
+            {
+                CheckOnClick = true,
+                Checked = IsAutoStartEnabled()
+            };
+            _autoStartItem.Click += (s, e) => ToggleAutoStart(_autoStartItem.Checked);
+
+            _driverItem = new ToolStripMenuItem("", null, (s, e) => OpenDriverFolder());
+
+            _langMenu = new ToolStripMenuItem();
+            var langs = new[]
+            {
+                Tuple.Create("en", "English"),
+                Tuple.Create("zh", "简体中文"),
+                Tuple.Create("ru", "Русский"),
+                Tuple.Create("ja", "日本語"),
+                Tuple.Create("de", "Deutsch"),
+                Tuple.Create("es", "Español")
+            };
+            foreach (var l in langs)
+            {
+                string code = l.Item1;
+                var item = new ToolStripMenuItem(l.Item2, null, (s, e) => SwitchLanguage(code));
+                _langItems[code] = item;
+                _langMenu.DropDownItems.Add(item);
+            }
+
+            _exitItem = new ToolStripMenuItem("", null, (s, e) => ExitApp());
+
+            var menu = new ContextMenuStrip();
+            menu.Items.Add(_statusItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(_baudMenu1);
+            menu.Items.Add(_baudMenu2);
+            menu.Items.Add(_resetItem);
+            menu.Items.Add(_pinItem);
+            menu.Items.Add(_webItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(_discoverItem);
+            menu.Items.Add(_ipItem);
+            menu.Items.Add(_reconnectItem);
+            menu.Items.Add(_autoStartItem);
+            menu.Items.Add(_driverItem);
+            menu.Items.Add(_langMenu);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(_exitItem);
+            return menu;
+        }
+
+        private void SwitchLanguage(string langCode)
+        {
+            I18n.CurrentLang = langCode;
+            SaveConfig();
+            ApplyLanguageText();
+        }
+
+        private void ApplyLanguageText()
+        {
+            _baudMenu1.Text = I18n.T("uart1_baud");
+            _baudMenu2.Text = I18n.T("uart2_baud");
+            _customBaud1Item.Text = I18n.T("custom_baud");
+            _customBaud2Item.Text = I18n.T("custom_baud");
+            _resetItem.Text = I18n.T("reset_target");
+            _pinItem.Text = I18n.T("pin_config");
+            _webItem.Text = I18n.T("web_console");
+            _discoverItem.Text = I18n.T("discover");
+            _ipItem.Text = I18n.T("change_ip");
+            _reconnectItem.Text = I18n.T("reconnect");
+            _autoStartItem.Text = I18n.T("autostart");
+            _driverItem.Text = I18n.T("driver_dir");
+            _langMenu.Text = I18n.T("language");
+            _exitItem.Text = I18n.T("exit");
+
+            foreach (var kv in _langItems)
+            {
+                kv.Value.Checked = (kv.Key == I18n.CurrentLang);
+            }
+
+            string stText = string.IsNullOrEmpty(_lastStatusArg)
+                ? I18n.T(_lastStatusKey)
+                : I18n.T(_lastStatusKey, _lastStatusArg);
+            _statusItem.Text = stText;
+            string tip = "C3 DAPLink - " + stText;
+            _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 
         private void LoadConfig()
         {
             try
             {
-                if (File.Exists(_configPath))
+                if (!File.Exists(_configPath)) return;
+                string[] lines = File.ReadAllLines(_configPath);
+                foreach (string raw in lines)
                 {
-                    string ip = File.ReadAllText(_configPath).Trim();
-                    if (!string.IsNullOrWhiteSpace(ip))
-                    {
-                        _deviceIp = ip;
-                    }
+                    string line = raw.Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+                    if (line.StartsWith("ip="))
+                        _deviceIp = line.Substring(3).Trim();
+                    else if (line.StartsWith("lang="))
+                        I18n.CurrentLang = line.Substring(5).Trim();
+                    else if (!line.Contains("="))
+                        _deviceIp = line; // backward compatible with legacy single-line IP config
                 }
             }
             catch { }
@@ -170,7 +701,7 @@ namespace C3DAPLinkTray
         {
             try
             {
-                File.WriteAllText(_configPath, _deviceIp);
+                File.WriteAllText(_configPath, string.Format("ip={0}\nlang={1}\n", _deviceIp, I18n.CurrentLang));
             }
             catch { }
         }
@@ -178,7 +709,7 @@ namespace C3DAPLinkTray
         private void OnProxyDisconnected(string msg)
         {
             _isConnected = false;
-            UpdateUiState(false, "已断开，2 秒后自动重连...");
+            UpdateUiState(false, "disconnected", "");
         }
 
         private void ReconnectLoop()
@@ -197,7 +728,7 @@ namespace C3DAPLinkTray
 
                 if (!_isConnected)
                 {
-                    UpdateUiState(false, "正在连接 " + _deviceIp + " ...");
+                    UpdateUiState(false, "connecting", _deviceIp);
                     int ret = -1;
                     lock (_proxyLock)
                     {
@@ -216,12 +747,12 @@ namespace C3DAPLinkTray
                     if (ret == 0)
                     {
                         _isConnected = true;
-                        UpdateUiState(true, "已连接: " + _deviceIp);
+                        UpdateUiState(true, "connected", _deviceIp);
                     }
                     else
                     {
                         _isConnected = false;
-                        UpdateUiState(false, "等待设备上线 (" + _deviceIp + ")...");
+                        UpdateUiState(false, "waiting", _deviceIp);
                     }
                 }
 
@@ -232,18 +763,17 @@ namespace C3DAPLinkTray
             }
         }
 
-        private void UpdateUiState(bool connected, string statusText)
+        private void UpdateUiState(bool connected, string statusKey, string statusArg)
         {
             if (!_running) return;
             try
             {
                 if (_uiInvoker.InvokeRequired)
                 {
-                    _uiInvoker.BeginInvoke(new Action(() => UpdateUiState(connected, statusText)));
+                    _uiInvoker.BeginInvoke(new Action(() => UpdateUiState(connected, statusKey, statusArg)));
                     return;
                 }
-                // 状态未变化时直接跳过，避免反复向 explorer.exe 发送 Shell_NotifyIcon IPC 消息
-                if (connected == _lastUiConnected && statusText == _lastUiStatus)
+                if (connected == _lastUiConnected && statusKey == _lastStatusKey && statusArg == _lastStatusArg)
                 {
                     return;
                 }
@@ -252,10 +782,12 @@ namespace C3DAPLinkTray
                     _trayIcon.Icon = connected ? _iconConnected : _iconDisconnected;
                     _lastUiConnected = connected;
                 }
-                _lastUiStatus = statusText;
-                string tip = "C3 DAPLink - " + statusText;
+                _lastStatusKey = statusKey;
+                _lastStatusArg = statusArg;
+                string stText = string.IsNullOrEmpty(statusArg) ? I18n.T(statusKey) : I18n.T(statusKey, statusArg);
+                string tip = "C3 DAPLink - " + stText;
                 _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
-                _statusItem.Text = statusText;
+                _statusItem.Text = stText;
             }
             catch { }
         }
@@ -265,13 +797,13 @@ namespace C3DAPLinkTray
             _forceReconnect = true;
         }
 
-        private ToolStripMenuItem BuildBaudMenu(string title, int ch)
+        private ToolStripMenuItem BuildBaudMenu(int ch, out ToolStripMenuItem customItem)
         {
-            var menu = new ToolStripMenuItem(title);
+            var menu = new ToolStripMenuItem();
             int[] commonBauds = {
                 9600, 19200, 38400, 57600,
                 115200, 230400, 460800, 500000,
-                921600, 1000000, 1500000, 2000000
+                921600, 1000000, 1500000, 2000000, 2500000
             };
             foreach (int b in commonBauds)
             {
@@ -282,7 +814,8 @@ namespace C3DAPLinkTray
                 menu.DropDownItems.Add(label, null, (s, e) => SetBaudrate(ch, baudVal));
             }
             menu.DropDownItems.Add(new ToolStripSeparator());
-            menu.DropDownItems.Add("自定义波特率...", null, (s, e) => PromptCustomBaudrate(ch));
+            customItem = new ToolStripMenuItem("", null, (s, e) => PromptCustomBaudrate(ch));
+            menu.DropDownItems.Add(customItem);
             return menu;
         }
 
@@ -290,17 +823,17 @@ namespace C3DAPLinkTray
         {
             using (var form = new Form())
             {
-                form.Text = string.Format("串口 {0} 自定义波特率", ch);
-                form.Width = 300;
+                form.Text = I18n.T("custom_baud_title", ch);
+                form.Width = 310;
                 form.Height = 145;
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
 
-                var label = new Label { Left = 16, Top = 15, Width = 250, Text = "请输入波特率 (9600 ~ 2000000):" };
-                var box = new TextBox { Left = 16, Top = 38, Width = 250, Text = "115200" };
-                var okBtn = new Button { Text = "应用", Left = 176, Top = 70, Width = 90, DialogResult = DialogResult.OK };
+                var label = new Label { Left = 16, Top = 15, Width = 265, Text = I18n.T("custom_baud_prompt") };
+                var box = new TextBox { Left = 16, Top = 38, Width = 265, Text = "115200" };
+                var okBtn = new Button { Text = I18n.T("apply"), Left = 191, Top = 70, Width = 90, DialogResult = DialogResult.OK };
                 form.Controls.Add(label);
                 form.Controls.Add(box);
                 form.Controls.Add(okBtn);
@@ -309,14 +842,10 @@ namespace C3DAPLinkTray
                 if (form.ShowDialog() == DialogResult.OK)
                 {
                     int baud;
-                    if (int.TryParse(box.Text.Trim(), out baud) && baud >= 9600 && baud <= 2000000)
-                    {
+                    if (int.TryParse(box.Text.Trim(), out baud) && baud >= 9600 && baud <= 2500000)
                         SetBaudrate(ch, baud);
-                    }
                     else
-                    {
-                        ShowBalloon("输入无效", "请输入 9600 ~ 2000000 之间的整数");
-                    }
+                        ShowBalloon(I18n.T("invalid_input"), I18n.T("invalid_baud_msg"));
                 }
             }
         }
@@ -331,11 +860,11 @@ namespace C3DAPLinkTray
                     req.Method = "POST";
                     req.Timeout = 2000;
                     using (var resp = req.GetResponse()) { }
-                    ShowBalloon("串口 " + ch + " 波特率已切换", "当前硬件波特率: " + baud + " bps (已掉电保存)");
+                    ShowBalloon(I18n.T("baud_ok_title", ch), I18n.T("baud_ok_msg", baud));
                 }
                 catch (Exception ex)
                 {
-                    ShowBalloon("切换失败", "无法连接设备网页接口: " + ex.Message);
+                    ShowBalloon(I18n.T("baud_fail_title"), I18n.T("net_err", ex.Message));
                 }
             });
         }
@@ -350,22 +879,18 @@ namespace C3DAPLinkTray
                     req.Method = "POST";
                     req.Timeout = 2000;
                     using (var resp = req.GetResponse()) { }
-                    ShowBalloon("目标板复位", "已发送 nRESET 硬件复位脉冲 (50ms)");
+                    ShowBalloon(I18n.T("reset_ok_title"), I18n.T("reset_ok_msg"));
                 }
                 catch (Exception ex)
                 {
-                    ShowBalloon("复位失败", "无法连接设备: " + ex.Message);
+                    ShowBalloon(I18n.T("reset_fail_title"), I18n.T("net_err", ex.Message));
                 }
             });
         }
 
         private void OpenWebConsole()
         {
-            try
-            {
-                Process.Start("http://" + _deviceIp);
-            }
-            catch { }
+            try { Process.Start("http://" + _deviceIp); } catch { }
         }
 
         private void OpenDriverFolder()
@@ -374,13 +899,9 @@ namespace C3DAPLinkTray
             {
                 string driverDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "driver");
                 if (Directory.Exists(driverDir))
-                {
                     Process.Start("explorer.exe", driverDir);
-                }
                 else
-                {
-                    ShowBalloon("未找到驱动目录", "目录不存在: " + driverDir);
-                }
+                    ShowBalloon("Driver", I18n.T("driver_missing", driverDir));
             }
             catch { }
         }
@@ -396,10 +917,7 @@ namespace C3DAPLinkTray
                     return !string.IsNullOrWhiteSpace(val);
                 }
             }
-            catch
-            {
-                return false;
-            }
+            catch { return false; }
         }
 
         private void ToggleAutoStart(bool enable)
@@ -411,21 +929,20 @@ namespace C3DAPLinkTray
                     if (key == null) return;
                     if (enable)
                     {
-                        string exePath = Application.ExecutablePath;
-                        key.SetValue(AutoStartValueName, "\"" + exePath + "\"");
-                        ShowBalloon("开机自启已开启", "下次开机将自动在托盘静默运行");
+                        key.SetValue(AutoStartValueName, "\"" + Application.ExecutablePath + "\"");
+                        ShowBalloon(I18n.T("autostart_on_title"), I18n.T("autostart_on_msg"));
                     }
                     else
                     {
                         key.DeleteValue(AutoStartValueName, false);
-                        ShowBalloon("开机自启已关闭", "已取消开机自动启动");
+                        ShowBalloon(I18n.T("autostart_off_title"), I18n.T("autostart_off_msg"));
                     }
                 }
             }
             catch (Exception ex)
             {
                 _autoStartItem.Checked = IsAutoStartEnabled();
-                ShowBalloon("设置开机自启失败", ex.Message);
+                ShowBalloon(I18n.T("autostart_err"), ex.Message);
             }
         }
 
@@ -458,7 +975,7 @@ namespace C3DAPLinkTray
                     int u2rx = ParseJsonInt(json, "u2rx", -1);
                     if (u1tx < 0 || u1rx < 0 || nrst < 0 || clk < 0 || dio < 0 || u2tx < 0 || u2rx < 0)
                     {
-                        errMsg = "设备返回的管脚数据不完整，请确认 C3 已烧录最新固件。";
+                        errMsg = I18n.T("pin_incomplete");
                         return false;
                     }
                     vals = new[] { u1tx, u1rx, nrst, clk, dio, u2tx, u2rx };
@@ -467,7 +984,7 @@ namespace C3DAPLinkTray
             }
             catch (Exception ex)
             {
-                errMsg = "无法从设备 (" + _deviceIp + ") 读取管脚配置，请确认设备已在线（绿点）且已烧录最新固件。\n\n详情: " + ex.Message;
+                errMsg = I18n.T("pin_read_fail", _deviceIp, ex.Message);
                 return false;
             }
         }
@@ -478,26 +995,22 @@ namespace C3DAPLinkTray
             string errMsg;
             if (!FetchPinsFromDevice(out initVals, out errMsg))
             {
-                MessageBox.Show(errMsg, "读取管脚失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(errMsg, I18n.T("pin_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             int[] allowedPins = { 0, 1, 2, 3, 4, 5, 6, 7, 10, 20, 21 };
             string[] labels = {
-                "串口 1 TX (端口 8080):",
-                "串口 1 RX (端口 8080):",
-                "SWD nRESET (复位):",
-                "SWD SWCLK (时钟):",
-                "SWD SWDIO (数据):",
-                "串口 2 TX (端口 8081):",
-                "串口 2 RX (端口 8081):"
+                I18n.T("pin_u1tx"), I18n.T("pin_u1rx"),
+                I18n.T("pin_nrst"), I18n.T("pin_clk"), I18n.T("pin_dio"),
+                I18n.T("pin_u2tx"), I18n.T("pin_u2rx")
             };
             var combos = new ComboBox[7];
 
             using (var form = new Form())
             {
-                form.Text = "ESP32-C3 硬件管脚配置";
-                form.Width = 345;
+                form.Text = I18n.T("pin_title");
+                form.Width = 360;
                 form.Height = 365;
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
@@ -506,29 +1019,22 @@ namespace C3DAPLinkTray
 
                 var header = new Label
                 {
-                    Left = 18,
-                    Top = 12,
-                    Width = 300,
+                    Left = 18, Top = 12, Width = 315,
                     ForeColor = Color.FromArgb(2, 132, 199),
-                    Text = "当前设备: " + _deviceIp + "（已从 C3 实时读取）"
+                    Text = I18n.T("pin_header", _deviceIp)
                 };
                 form.Controls.Add(header);
 
                 for (int i = 0; i < 7; i++)
                 {
                     int y = 40 + i * 34;
-                    var lbl = new Label { Left = 18, Top = y + 4, Width = 165, Text = labels[i] };
+                    var lbl = new Label { Left = 18, Top = y + 4, Width = 175, Text = labels[i] };
                     var cb = new ComboBox
                     {
-                        Left = 188,
-                        Top = y,
-                        Width = 115,
+                        Left = 198, Top = y, Width = 120,
                         DropDownStyle = ComboBoxStyle.DropDownList
                     };
-                    foreach (int p in allowedPins)
-                    {
-                        cb.Items.Add("GPIO " + p);
-                    }
+                    foreach (int p in allowedPins) cb.Items.Add("GPIO " + p);
                     int idx = Array.IndexOf(allowedPins, initVals[i]);
                     cb.SelectedIndex = idx >= 0 ? idx : 0;
                     combos[i] = cb;
@@ -536,7 +1042,7 @@ namespace C3DAPLinkTray
                     form.Controls.Add(cb);
                 }
 
-                var reloadBtn = new Button { Text = "重新读取", Left = 18, Top = 286, Width = 90 };
+                var reloadBtn = new Button { Text = I18n.T("pin_reload"), Left = 18, Top = 286, Width = 95 };
                 reloadBtn.Click += (s, e) =>
                 {
                     int[] fresh;
@@ -551,11 +1057,11 @@ namespace C3DAPLinkTray
                     }
                     else
                     {
-                        MessageBox.Show(err, "重新读取失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(err, I18n.T("pin_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
                 };
 
-                var saveBtn = new Button { Text = "保存并重启 C3", Left = 183, Top = 286, Width = 120 };
+                var saveBtn = new Button { Text = I18n.T("pin_save"), Left = 178, Top = 286, Width = 140 };
                 saveBtn.Click += (s, e) =>
                 {
                     int[] picked = new int[7];
@@ -565,8 +1071,8 @@ namespace C3DAPLinkTray
                         picked[i] = allowedPins[combos[i].SelectedIndex];
                         if (!used.Add(picked[i]))
                         {
-                            MessageBox.Show("管脚冲突！GPIO " + picked[i] + " 被重复分配给了多个功能，请修改。",
-                                "管脚冲突", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            MessageBox.Show(I18n.T("pin_conflict_msg", picked[i]),
+                                I18n.T("pin_conflict_title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
                     }
@@ -582,24 +1088,23 @@ namespace C3DAPLinkTray
                         using (var resp = req.GetResponse())
                         using (var sr = new StreamReader(resp.GetResponseStream()))
                         {
-                            string body = sr.ReadToEnd();
-                            if (body.Contains("\"ok\":true"))
+                            if (sr.ReadToEnd().Contains("\"ok\":true"))
                             {
-                                ShowBalloon("管脚已保存", "C3 正在重启并按新管脚重新初始化，稍后自动重连...");
+                                ShowBalloon(I18n.T("pin_saved_title"), I18n.T("pin_saved_msg"));
                                 form.DialogResult = DialogResult.OK;
                                 form.Close();
                             }
                             else
                             {
-                                MessageBox.Show("设备拒绝了该管脚配置，请检查是否有非法/冲突引脚。",
-                                    "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                MessageBox.Show(I18n.T("pin_reject"), I18n.T("pin_title"),
+                                    MessageBoxButtons.OK, MessageBoxIcon.Error);
                             }
                         }
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show("发送管脚配置失败:\n" + ex.Message,
-                            "网络错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show(I18n.T("net_err", ex.Message), I18n.T("pin_title"),
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 };
 
@@ -613,7 +1118,7 @@ namespace C3DAPLinkTray
         private List<string[]> DiscoverDevicesInLan()
         {
             var found = new Dictionary<string, string[]>();
-            var targets = new List<Tuple<IPAddress, IPAddress>>(); // (localIP, subnetBroadcast)
+            var targets = new List<Tuple<IPAddress, IPAddress>>();
 
             try
             {
@@ -639,9 +1144,7 @@ namespace C3DAPLinkTray
             catch { }
 
             if (targets.Count == 0)
-            {
                 targets.Add(Tuple.Create(IPAddress.Any, IPAddress.Broadcast));
-            }
 
             byte[] probe = Encoding.ASCII.GetBytes("C3DAP_DISCOVER");
             var tasks = new List<Task>();
@@ -703,18 +1206,18 @@ namespace C3DAPLinkTray
         {
             using (var form = new Form())
             {
-                form.Text = "搜索局域网 ESP32-C3 设备";
-                form.Width = 420;
+                form.Text = I18n.T("discover_title");
+                form.Width = 430;
                 form.Height = 290;
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
 
-                var info = new Label { Left = 16, Top = 12, Width = 375, Text = "正在搜索局域网内在线的 ESP32-C3 DAPLink..." };
-                var listBox = new ListBox { Left = 16, Top = 38, Width = 372, Height = 160 };
-                var scanBtn = new Button { Text = "重新搜索", Left = 16, Top = 208, Width = 95 };
-                var connBtn = new Button { Text = "连接选中设备", Left = 268, Top = 208, Width = 120, Enabled = false };
+                var info = new Label { Left = 16, Top = 12, Width = 385, Text = I18n.T("discover_scanning") };
+                var listBox = new ListBox { Left = 16, Top = 38, Width = 382, Height = 160 };
+                var scanBtn = new Button { Text = I18n.T("rescan"), Left = 16, Top = 208, Width = 100 };
+                var connBtn = new Button { Text = I18n.T("connect_sel"), Left = 268, Top = 208, Width = 130, Enabled = false };
                 var ips = new List<string>();
 
                 Action doScan = () =>
@@ -723,7 +1226,7 @@ namespace C3DAPLinkTray
                     connBtn.Enabled = false;
                     listBox.Items.Clear();
                     ips.Clear();
-                    info.Text = "正在广播搜索局域网设备 (约 1 秒)...";
+                    info.Text = I18n.T("discover_scanning");
                     Task.Run(() =>
                     {
                         var devices = DiscoverDevicesInLan();
@@ -731,15 +1234,15 @@ namespace C3DAPLinkTray
                         {
                             if (devices.Count == 0)
                             {
-                                info.Text = "未发现设备（请确认 C3 已烧录最新固件且与电脑在同一局域网）";
+                                info.Text = I18n.T("discover_none");
                             }
                             else
                             {
-                                info.Text = "发现 " + devices.Count + " 台设备，双击或选中后点连接：";
+                                info.Text = I18n.T("discover_found", devices.Count);
                                 foreach (var d in devices)
                                 {
                                     ips.Add(d[0]);
-                                    string mark = (d[0] == _deviceIp) ? " [当前]" : "";
+                                    string mark = (d[0] == _deviceIp) ? " [*]" : "";
                                     listBox.Items.Add(string.Format("{0}  |  ID: {1}  |  Wi-Fi: {2}{3}", d[0], d[1], d[2], mark));
                                 }
                                 listBox.SelectedIndex = 0;
@@ -758,7 +1261,7 @@ namespace C3DAPLinkTray
                         _deviceIp = ips[idx];
                         SaveConfig();
                         TriggerReconnect();
-                        ShowBalloon("已切换设备", "正在连接新设备: " + _deviceIp);
+                        ShowBalloon(I18n.T("switched_title"), I18n.T("switched_msg", _deviceIp));
                         form.DialogResult = DialogResult.OK;
                         form.Close();
                     }
@@ -781,17 +1284,17 @@ namespace C3DAPLinkTray
         {
             using (var form = new Form())
             {
-                form.Text = "修改 ESP32-C3 设备 IP";
-                form.Width = 320;
+                form.Text = I18n.T("ip_title");
+                form.Width = 330;
                 form.Height = 145;
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
 
-                var label = new Label { Left = 16, Top = 15, Width = 270, Text = "请输入 ESP32-C3 的局域网 IP 地址:" };
-                var box = new TextBox { Left = 16, Top = 38, Width = 270, Text = _deviceIp };
-                var okBtn = new Button { Text = "保存并重连", Left = 186, Top = 70, Width = 100, DialogResult = DialogResult.OK };
+                var label = new Label { Left = 16, Top = 15, Width = 280, Text = I18n.T("ip_prompt") };
+                var box = new TextBox { Left = 16, Top = 38, Width = 280, Text = _deviceIp };
+                var okBtn = new Button { Text = I18n.T("save_reconnect"), Left = 176, Top = 70, Width = 120, DialogResult = DialogResult.OK };
                 form.Controls.Add(label);
                 form.Controls.Add(box);
                 form.Controls.Add(okBtn);
@@ -852,18 +1355,16 @@ namespace C3DAPLinkTray
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
 
-                // 1. 两侧金色排针引脚（ESP32 开发板/芯片特征）
                 using (var pinBrush = new SolidBrush(Color.FromArgb(234, 179, 8)))
                 {
                     for (int i = 0; i < 5; i++)
                     {
                         int y = 5 + i * 5;
-                        g.FillRectangle(pinBrush, 1, y, 4, 2);   // 左侧引脚
-                        g.FillRectangle(pinBrush, 27, y, 4, 2);  // 右侧引脚
+                        g.FillRectangle(pinBrush, 1, y, 4, 2);
+                        g.FillRectangle(pinBrush, 27, y, 4, 2);
                     }
                 }
 
-                // 2. 深色 PCB / 芯片主体
                 using (var pcbBrush = new SolidBrush(Color.FromArgb(15, 23, 42)))
                 using (var pcbBorder = new Pen(Color.FromArgb(71, 85, 105), 1.5f))
                 {
@@ -871,13 +1372,9 @@ namespace C3DAPLinkTray
                     g.DrawRectangle(pcbBorder, 5, 2, 22, 28);
                 }
 
-                // 3. 顶部银色 Type-C / 金属屏蔽壳质感
                 using (var metalBrush = new SolidBrush(Color.FromArgb(148, 163, 184)))
-                {
                     g.FillRectangle(metalBrush, 10, 1, 12, 4);
-                }
 
-                // 4. 芯片中央银灰金属盖框
                 using (var chipBrush = new SolidBrush(Color.FromArgb(30, 41, 59)))
                 using (var chipPen = new Pen(Color.FromArgb(148, 163, 184), 1.2f))
                 {
@@ -885,7 +1382,6 @@ namespace C3DAPLinkTray
                     g.DrawRectangle(chipPen, 8, 8, 16, 16);
                 }
 
-                // 5. 中央状态指示（绿=已连 / 红=重连中）+ 无线电波弧
                 using (var statusBrush = new SolidBrush(statusColor))
                 using (var wavePen = new Pen(statusColor, 2.0f))
                 {
@@ -893,11 +1389,8 @@ namespace C3DAPLinkTray
                     g.FillEllipse(statusBrush, 13, 16, 6, 6);
                 }
 
-                // 6. 底部白色陶瓷天线小条（SuperMini 灵魂特征！）
                 using (var antBrush = new SolidBrush(Color.FromArgb(226, 232, 240)))
-                {
                     g.FillRectangle(antBrush, 11, 26, 10, 2);
-                }
 
                 return bmp.GetHicon();
             }
@@ -912,10 +1405,7 @@ namespace C3DAPLinkTray
             bool createdNew;
             using (var mutex = new Mutex(true, "C3DAPLinkTray_SingleInstance_Mutex", out createdNew))
             {
-                if (!createdNew)
-                {
-                    return; // 防止重复双开
-                }
+                if (!createdNew) return;
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new TrayApp());

@@ -1,5 +1,7 @@
 # ESP32-C3 Wireless DAPLink & Dual High-Speed UART Bridge
 
+**English** | [简体中文](README_zh.md)
+
 A wireless CMSIS-DAP debugger and dual-channel high-speed UART-to-TCP bridge built from scratch on **ESP32-C3 SuperMini** (ESP-IDF v6.1), paired with a lightweight native Windows system-tray utility (`C3DAPLinkTray.exe`).
 
 ---
