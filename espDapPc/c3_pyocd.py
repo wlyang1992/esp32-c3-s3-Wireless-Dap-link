@@ -49,7 +49,7 @@ class ElaphureTCPInterface(Interface):
         self.pid = 0x0204
         self.vendor_name = "ESP32-C3 Wireless"
         self.product_name = "ESP32-C3 Wireless DAPLink"
-        self.serial_number = f"elaphure://{host}:{port}"
+        self.serial_number = f"c3dap_{host}:{port}"
 
     @property
     def is_bulk(self) -> bool:
@@ -148,25 +148,37 @@ class ElaphureTCPInterface(Interface):
         if cmd == 0x05:  # DAP_Transfer
             req_count = req[offset + 2]
             pos = offset + 3
-            is_read_list = []
+            xfer_info = []  # (returns_word, is_ap_read)
             for _ in range(req_count):
                 r = req[pos]
                 pos += 1
+                is_ap = bool(r & 0x01)
                 is_read = bool(r & 0x02)
                 is_match_val = bool(r & 0x10)
-                is_match_mask = bool(r & 0x20)
                 if is_read:
                     if is_match_val:
                         pos += 4
-                        is_read_list.append(False)
+                        xfer_info.append((False, False))
                     else:
-                        is_read_list.append(True)
+                        xfer_info.append((True, is_ap))
                 else:
                     pos += 4
-                    is_read_list.append(False)
+                    xfer_info.append((False, False))
             hdr = self._recv_exact(3)
             resp_count = hdr[1]
-            words_expected = sum(1 for x in is_read_list[:resp_count] if x)
+            resp_val = hdr[2]
+            words_expected = sum(1 for ret_w, _ in xfer_info[:resp_count] if ret_w)
+            if resp_val != 1 and resp_count > 0:
+                # If an error stopped DAP_Transfer while a posted AP read was pending,
+                # the final RDBUFF word is omitted by CMSIS-DAP.
+                post_read = False
+                for ret_w, is_ap_r in xfer_info[:resp_count]:
+                    if ret_w and is_ap_r:
+                        post_read = True
+                    else:
+                        post_read = False
+                if post_read and words_expected > 0:
+                    words_expected -= 1
             body = self._recv_exact(words_expected * 4) if words_expected else b""
             return hdr + body, pos
         if cmd == 0x06:  # DAP_TransferBlock
