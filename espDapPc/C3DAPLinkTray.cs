@@ -1644,40 +1644,48 @@ namespace C3DAPLinkTray
                 }
                 _workMode = "pyocd";
                 _gdbModeActive = true;
+                _proxyPaused = true;
                 _modeKeilItem.Checked = false;
                 _modePyocdItem.Checked = true;
                 _pyocdFlashItem.Visible = true;
                 SaveConfig();
 
-                PauseKeilProxy();
-                StopGdbProcess();
-                try
+                string targetName = string.IsNullOrWhiteSpace(_pyocdTarget) ? "stm32h743xx" : _pyocdTarget;
+                string ipCopy = _deviceIp;
+                string packCopy = _pyocdPack;
+                UpdateUiState(true, "gdb_running", targetName);
+
+                Task.Run(() =>
                 {
-                    string targetName = string.IsNullOrWhiteSpace(_pyocdTarget) ? "stm32h743xx" : _pyocdTarget;
-                    string args = string.Format("-u \"{0}\" gdb --ip {1} -t {2} --port 3333",
-                        pyScript, _deviceIp, targetName);
-                    if (!string.IsNullOrWhiteSpace(_pyocdPack) && (File.Exists(_pyocdPack) || Directory.Exists(_pyocdPack)))
+                    PauseKeilProxy();
+                    StopGdbProcess();
+                    if (!_running || _workMode != "pyocd") return;
+                    try
                     {
-                        args += string.Format(" --pack \"{0}\"", _pyocdPack);
+                        string args = string.Format("-u \"{0}\" gdb --ip {1} -t {2} --port 3333",
+                            pyScript, ipCopy, targetName);
+                        if (!string.IsNullOrWhiteSpace(packCopy) && (File.Exists(packCopy) || Directory.Exists(packCopy)))
+                        {
+                            args += string.Format(" --pack \"{0}\"", packCopy);
+                        }
+                        var psi = new ProcessStartInfo
+                        {
+                            FileName = "python",
+                            Arguments = args,
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                            WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
+                        };
+                        _gdbProc = Process.Start(psi);
+                        if (showTip)
+                            ShowBalloon("pyOCD Mode", "Flash ready & GDB Server :3333 (" + targetName + ")");
                     }
-                    var psi = new ProcessStartInfo
+                    catch (Exception ex)
                     {
-                        FileName = "python",
-                        Arguments = args,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
-                    };
-                    _gdbProc = Process.Start(psi);
-                    UpdateUiState(true, "gdb_running", targetName);
-                    if (showTip)
-                        ShowBalloon("pyOCD Mode", "Flash ready & GDB Server :3333 (" + targetName + ")");
-                }
-                catch (Exception ex)
-                {
-                    _gdbModeActive = false;
-                    MessageBox.Show("Failed to start python / pyOCD:\n" + ex.Message, "pyOCD", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
+                        _gdbModeActive = false;
+                        ShowBalloon("pyOCD Error", ex.Message);
+                    }
+                });
             }
             else
             {
@@ -1688,10 +1696,13 @@ namespace C3DAPLinkTray
                 _pyocdFlashItem.Visible = false;
                 SaveConfig();
 
-                StopGdbProcess();
-                ResumeKeilProxy();
-                if (showTip)
-                    ShowBalloon("Keil Mode", "Switched to Keil (elaphureLink) mode");
+                Task.Run(() =>
+                {
+                    StopGdbProcess();
+                    ResumeKeilProxy();
+                    if (showTip)
+                        ShowBalloon("Keil Mode", "Switched to Keil (elaphureLink) mode");
+                });
             }
         }
 
