@@ -50,7 +50,10 @@ class ElaphureTCPInterface(Interface):
         self.vendor_name = "ESP32-C3 Wireless"
         self.product_name = "ESP32-C3 Wireless DAPLink"
         self.serial_number = f"elaphure://{host}:{port}"
-        self.is_bulk = True
+
+    @property
+    def is_bulk(self) -> bool:
+        return True
 
     @staticmethod
     def get_all_connected_interfaces():
