@@ -70,6 +70,7 @@ namespace C3DAPLinkTray
                 { "change_ip", "Set Device IP..." },
                 { "reconnect", "Reconnect Now" },
                 { "autostart", "Start with Windows" },
+                { "vendor_fast", "FlashOS Fast Mode (0x88)" },
                 { "driver_dir", "Open Keil Driver Folder" },
                 { "language", "Language" },
                 { "exit", "Exit" },
@@ -140,6 +141,7 @@ namespace C3DAPLinkTray
                 { "change_ip", "修改设备 IP..." },
                 { "reconnect", "立即重连" },
                 { "autostart", "开机自启" },
+                { "vendor_fast", "FlashOS 高速烧录加速 (0x88)" },
                 { "driver_dir", "打开 Keil 驱动目录" },
                 { "language", "语言 (Language)" },
                 { "exit", "退出" },
@@ -210,6 +212,7 @@ namespace C3DAPLinkTray
                 { "change_ip", "Изменить IP устройства..." },
                 { "reconnect", "Переподключить" },
                 { "autostart", "Автозапуск с Windows" },
+                { "vendor_fast", "Ускорение FlashOS (0x88)" },
                 { "driver_dir", "Папка драйвера Keil" },
                 { "language", "Язык (Language)" },
                 { "exit", "Выход" },
@@ -280,6 +283,7 @@ namespace C3DAPLinkTray
                 { "change_ip", "デバイス IP を変更..." },
                 { "reconnect", "今すぐ再接続" },
                 { "autostart", "Windows 起動時に自動実行" },
+                { "vendor_fast", "FlashOS 高速モード (0x88)" },
                 { "driver_dir", "Keil ドライバフォルダを開く" },
                 { "language", "言語 (Language)" },
                 { "exit", "終了" },
@@ -350,6 +354,7 @@ namespace C3DAPLinkTray
                 { "change_ip", "Geräte-IP ändern..." },
                 { "reconnect", "Jetzt neu verbinden" },
                 { "autostart", "Mit Windows starten" },
+                { "vendor_fast", "FlashOS Schnellmodus (0x88)" },
                 { "driver_dir", "Keil-Treiberordner öffnen" },
                 { "language", "Sprache (Language)" },
                 { "exit", "Beenden" },
@@ -420,6 +425,7 @@ namespace C3DAPLinkTray
                 { "change_ip", "Cambiar IP del dispositivo..." },
                 { "reconnect", "Reconectar ahora" },
                 { "autostart", "Iniciar con Windows" },
+                { "vendor_fast", "Modo rápido FlashOS (0x88)" },
                 { "driver_dir", "Abrir carpeta driver Keil" },
                 { "language", "Idioma (Language)" },
                 { "exit", "Salir" },
@@ -514,6 +520,7 @@ namespace C3DAPLinkTray
         private ToolStripMenuItem _ipItem;
         private ToolStripMenuItem _reconnectItem;
         private ToolStripMenuItem _autoStartItem;
+        private ToolStripMenuItem _vendorFastItem;
         private ToolStripMenuItem _driverItem;
         private ToolStripMenuItem _langMenu;
         private ToolStripMenuItem _exitItem;
@@ -522,6 +529,7 @@ namespace C3DAPLinkTray
         private readonly OnProxyDisconnectCallback _disconnectCallback;
 
         private string _deviceIp = "192.168.50.242";
+        private volatile bool _vendorFastMode = true;
         private volatile bool _isConnected = false;
         private volatile bool _running = true;
         private volatile bool _forceReconnect = false;
@@ -561,7 +569,7 @@ namespace C3DAPLinkTray
             {
                 ElaphureNative.el_proxy_init();
                 ElaphureNative.el_proxy_set_on_disconnect_callback(_disconnectCallback);
-                var cfg = new ProxyConfig { enable_vendor_command = 1 };
+                var cfg = new ProxyConfig { enable_vendor_command = (byte)(_vendorFastMode ? 1 : 0) };
                 ElaphureNative.el_proxy_change_config(ref cfg);
             }
             catch (Exception ex)
@@ -596,6 +604,18 @@ namespace C3DAPLinkTray
                 Checked = IsAutoStartEnabled()
             };
             _autoStartItem.Click += (s, e) => ToggleAutoStart(_autoStartItem.Checked);
+
+            _vendorFastItem = new ToolStripMenuItem
+            {
+                CheckOnClick = true,
+                Checked = _vendorFastMode
+            };
+            _vendorFastItem.Click += (s, e) =>
+            {
+                _vendorFastMode = _vendorFastItem.Checked;
+                SaveConfig();
+                TriggerReconnect();
+            };
 
             _driverItem = new ToolStripMenuItem("", null, (s, e) => OpenDriverFolder());
 
@@ -632,6 +652,7 @@ namespace C3DAPLinkTray
             menu.Items.Add(_ipItem);
             menu.Items.Add(_reconnectItem);
             menu.Items.Add(_autoStartItem);
+            menu.Items.Add(_vendorFastItem);
             menu.Items.Add(_driverItem);
             menu.Items.Add(_langMenu);
             menu.Items.Add(new ToolStripSeparator());
@@ -659,6 +680,7 @@ namespace C3DAPLinkTray
             _ipItem.Text = I18n.T("change_ip");
             _reconnectItem.Text = I18n.T("reconnect");
             _autoStartItem.Text = I18n.T("autostart");
+            _vendorFastItem.Text = I18n.T("vendor_fast");
             _driverItem.Text = I18n.T("driver_dir");
             _langMenu.Text = I18n.T("language");
             _exitItem.Text = I18n.T("exit");
@@ -690,6 +712,8 @@ namespace C3DAPLinkTray
                         _deviceIp = line.Substring(3).Trim();
                     else if (line.StartsWith("lang="))
                         I18n.CurrentLang = line.Substring(5).Trim();
+                    else if (line.StartsWith("vendor="))
+                        _vendorFastMode = (line.Substring(7).Trim() != "0");
                     else if (!line.Contains("="))
                         _deviceIp = line; // backward compatible with legacy single-line IP config
                 }
@@ -701,7 +725,8 @@ namespace C3DAPLinkTray
         {
             try
             {
-                File.WriteAllText(_configPath, string.Format("ip={0}\nlang={1}\n", _deviceIp, I18n.CurrentLang));
+                File.WriteAllText(_configPath, string.Format("ip={0}\nlang={1}\nvendor={2}\n",
+                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0));
             }
             catch { }
         }
@@ -734,7 +759,7 @@ namespace C3DAPLinkTray
                     {
                         try
                         {
-                            var cfg = new ProxyConfig { enable_vendor_command = 1 };
+                            var cfg = new ProxyConfig { enable_vendor_command = (byte)(_vendorFastMode ? 1 : 0) };
                             ElaphureNative.el_proxy_change_config(ref cfg);
                             ret = ElaphureNative.el_proxy_start_with_address(_deviceIp);
                         }
