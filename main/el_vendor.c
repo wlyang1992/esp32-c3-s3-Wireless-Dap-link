@@ -49,6 +49,7 @@ static const uint8_t k_capability_response[] = {
 #define SCB_CSSELR_ADDR 0xE000ED84U
 #define SCB_ICIALLU_ADDR 0xE000EF50U
 #define SCB_DCCISW_ADDR 0xE000EF74U
+#define MPU_CTRL_ADDR   0xE000ED94U
 #define DBGKEY          0xA05F0000U
 #define C_DEBUGEN       (1U << 0)
 #define C_HALT          (1U << 1)
@@ -509,6 +510,12 @@ done_dcache:
     if (ccr & SCB_CCR_IC_MSK) {
         target_write_u32(SCB_ICIALLU_ADDR, 0);
     }
+
+    uint32_t mpu_ctrl = 0;
+    if (target_read_u32(MPU_CTRL_ADDR, &mpu_ctrl) && (mpu_ctrl & 1U)) {
+        target_write_u32(MPU_CTRL_ADDR, 0);
+        ESP_LOGI(TAG, "Cortex-M7 MPU 已关闭 (原 CTRL=0x%08lX)", (unsigned long)mpu_ctrl);
+    }
 }
 
 void el_vendor_reset(void)
@@ -580,6 +587,14 @@ uint32_t el_vendor_execute(const uint8_t *request, uint8_t *response)
                 if (target_read_u32(s_ctx.first_prog_addr, &first_word)) {
                     ESP_LOGI(TAG, "<<< 退出 FlashOS | 读回首字 [0x%08lX]=0x%08lX >>>",
                              (unsigned long)s_ctx.first_prog_addr, (unsigned long)first_word);
+                    if (first_word == 0xFFFFFFFFU) {
+                        uint32_t cr1 = 0, sr1 = 0, optsr = 0;
+                        target_read_u32(0x5200200CU, &cr1);
+                        target_read_u32(0x52002010U, &sr1);
+                        target_read_u32(0x5200201CU, &optsr);
+                        ESP_LOGW(TAG, "STM32H7 FLASH 诊断: CR1=0x%08lX SR1=0x%08lX OPTSR=0x%08lX",
+                                 (unsigned long)cr1, (unsigned long)sr1, (unsigned long)optsr);
+                    }
                 }
             } else {
                 ESP_LOGI(TAG, "<<< 退出 FlashOS 无线高速烧录模式 >>>");
