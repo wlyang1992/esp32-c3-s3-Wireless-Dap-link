@@ -71,7 +71,7 @@ namespace C3DAPLinkTray
                 { "reconnect", "Reconnect Now" },
                 { "autostart", "Start with Windows" },
                 { "vendor_fast", "FlashOS Fast Mode (0x88)" },
-                { "driver_dir", "Open Keil Driver Folder" },
+                { "driver_dir", "Install / Update Keil Driver..." },
                 { "language", "Language" },
                 { "exit", "Exit" },
                 { "started_title", "ESP32-C3 Wireless DAPLink" },
@@ -142,7 +142,7 @@ namespace C3DAPLinkTray
                 { "reconnect", "立即重连" },
                 { "autostart", "开机自启" },
                 { "vendor_fast", "FlashOS 高速烧录加速 (0x88)" },
-                { "driver_dir", "打开 Keil 驱动目录" },
+                { "driver_dir", "一键安装 / 更新 Keil 驱动..." },
                 { "language", "语言 (Language)" },
                 { "exit", "退出" },
                 { "started_title", "ESP32-C3 Wireless DAPLink" },
@@ -213,7 +213,7 @@ namespace C3DAPLinkTray
                 { "reconnect", "Переподключить" },
                 { "autostart", "Автозапуск с Windows" },
                 { "vendor_fast", "Ускорение FlashOS (0x88)" },
-                { "driver_dir", "Папка драйвера Keil" },
+                { "driver_dir", "Установить драйвер Keil..." },
                 { "language", "Язык (Language)" },
                 { "exit", "Выход" },
                 { "started_title", "ESP32-C3 Wireless DAPLink" },
@@ -284,7 +284,7 @@ namespace C3DAPLinkTray
                 { "reconnect", "今すぐ再接続" },
                 { "autostart", "Windows 起動時に自動実行" },
                 { "vendor_fast", "FlashOS 高速モード (0x88)" },
-                { "driver_dir", "Keil ドライバフォルダを開く" },
+                { "driver_dir", "Keil ドライバをインストール..." },
                 { "language", "言語 (Language)" },
                 { "exit", "終了" },
                 { "started_title", "ESP32-C3 Wireless DAPLink" },
@@ -355,7 +355,7 @@ namespace C3DAPLinkTray
                 { "reconnect", "Jetzt neu verbinden" },
                 { "autostart", "Mit Windows starten" },
                 { "vendor_fast", "FlashOS Schnellmodus (0x88)" },
-                { "driver_dir", "Keil-Treiberordner öffnen" },
+                { "driver_dir", "Keil-Treiber installieren..." },
                 { "language", "Sprache (Language)" },
                 { "exit", "Beenden" },
                 { "started_title", "ESP32-C3 Wireless DAPLink" },
@@ -426,7 +426,7 @@ namespace C3DAPLinkTray
                 { "reconnect", "Reconectar ahora" },
                 { "autostart", "Iniciar con Windows" },
                 { "vendor_fast", "Modo rápido FlashOS (0x88)" },
-                { "driver_dir", "Abrir carpeta driver Keil" },
+                { "driver_dir", "Instalar controlador Keil..." },
                 { "language", "Idioma (Language)" },
                 { "exit", "Salir" },
                 { "started_title", "ESP32-C3 Wireless DAPLink" },
@@ -617,7 +617,7 @@ namespace C3DAPLinkTray
                 TriggerReconnect();
             };
 
-            _driverItem = new ToolStripMenuItem("", null, (s, e) => OpenDriverFolder());
+            _driverItem = new ToolStripMenuItem("", null, (s, e) => PromptInstallKeilDriver());
 
             _langMenu = new ToolStripMenuItem();
             var langs = new[]
@@ -916,6 +916,143 @@ namespace C3DAPLinkTray
         private void OpenWebConsole()
         {
             try { Process.Start("http://" + _deviceIp); } catch { }
+        }
+
+        private static string DetectKeilDirectory()
+        {
+            try
+            {
+                string[] regPaths = {
+                    @"SOFTWARE\WOW6432Node\Keil\Products\MDK",
+                    @"SOFTWARE\Keil\Products\MDK"
+                };
+                foreach (string rp in regPaths)
+                {
+                    using (var k = Registry.LocalMachine.OpenSubKey(rp))
+                    {
+                        if (k != null)
+                        {
+                            string p = k.GetValue("Path") as string;
+                            if (!string.IsNullOrWhiteSpace(p))
+                            {
+                                string root = Path.GetFullPath(Path.Combine(p.TrimEnd('\\'), ".."));
+                                if (File.Exists(Path.Combine(root, "TOOLS.INI"))) return root;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            string[] common = {
+                @"C:\Keil_v5", @"D:\Keil_v5", @"E:\Keil_v5", @"F:\Keil_v5", @"G:\Keil_v5",
+                @"C:\Program Files\KEIL5", @"C:\Program Files (x86)\Keil_v5"
+            };
+            foreach (string c in common)
+            {
+                if (File.Exists(Path.Combine(c, "TOOLS.INI"))) return c;
+            }
+            return "";
+        }
+
+        private void PromptInstallKeilDriver()
+        {
+            string driverDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "driver");
+            string helperExe = Path.Combine(driverDir, "DriverInstallHelper.exe");
+            if (!File.Exists(helperExe))
+            {
+                MessageBox.Show(I18n.T("driver_missing", driverDir), "Keil Driver", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            using (var form = new Form())
+            {
+                form.Text = I18n.T("driver_dir").TrimEnd('.');
+                form.Width = 460;
+                form.Height = 180;
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+
+                var lbl = new Label
+                {
+                    Left = 16, Top = 14, Width = 415,
+                    Text = "Keil MDK root directory (containing TOOLS.INI):"
+                };
+                var box = new TextBox
+                {
+                    Left = 16, Top = 38, Width = 330,
+                    Text = DetectKeilDirectory()
+                };
+                var browseBtn = new Button { Text = "...", Left = 352, Top = 36, Width = 78, Height = 24 };
+                browseBtn.Click += (s, e) =>
+                {
+                    using (var fbd = new FolderBrowserDialog())
+                    {
+                        fbd.Description = "Select Keil MDK root directory (containing TOOLS.INI)";
+                        if (Directory.Exists(box.Text)) fbd.SelectedPath = box.Text;
+                        if (fbd.ShowDialog() == DialogResult.OK) box.Text = fbd.SelectedPath;
+                    }
+                };
+
+                var openDirBtn = new Button { Text = "driver/", Left = 16, Top = 88, Width = 90, Height = 28 };
+                openDirBtn.Click += (s, e) => OpenDriverFolder();
+
+                var installBtn = new Button { Text = I18n.T("apply"), Left = 320, Top = 88, Width = 110, Height = 28 };
+                installBtn.Click += (s, e) =>
+                {
+                    string keilDir = box.Text.Trim().Trim('"');
+                    if (!File.Exists(Path.Combine(keilDir, "TOOLS.INI")))
+                    {
+                        MessageBox.Show("TOOLS.INI not found in:\n" + keilDir, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    if (Process.GetProcessesByName("UV4").Length > 0)
+                    {
+                        MessageBox.Show("Please close Keil uVision (UV4.exe) first, then click Apply again.", form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    try
+                    {
+                        var psi = new ProcessStartInfo
+                        {
+                            FileName = helperExe,
+                            Arguments = "\"" + keilDir + "\"",
+                            WorkingDirectory = driverDir,
+                            UseShellExecute = true,
+                            Verb = "runas"
+                        };
+                        var proc = Process.Start(psi);
+                        if (proc != null)
+                        {
+                            proc.WaitForExit();
+                            if (proc.ExitCode == 0)
+                            {
+                                MessageBox.Show("Keil driver installed/updated successfully!\n\n" + keilDir, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                form.DialogResult = DialogResult.OK;
+                                form.Close();
+                            }
+                            else
+                            {
+                                MessageBox.Show("Installer exited with code " + proc.ExitCode, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(ex.Message, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                };
+
+                form.Controls.Add(lbl);
+                form.Controls.Add(box);
+                form.Controls.Add(browseBtn);
+                form.Controls.Add(openDirBtn);
+                form.Controls.Add(installBtn);
+                form.AcceptButton = installBtn;
+                form.ShowDialog();
+            }
         }
 
         private void OpenDriverFolder()
