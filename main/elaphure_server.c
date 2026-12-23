@@ -230,7 +230,7 @@ static void elaphure_server_task(void *arg)
     };
 
     if (bind(listen_sock, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
-        listen(listen_sock, 1) != 0) {
+        listen(listen_sock, 4) != 0) {
         ESP_LOGE(TAG, "绑定/监听端口 %u 失败: errno=%d", s_dap_port, errno);
         close(listen_sock);
         goto cleanup;
@@ -292,15 +292,46 @@ static void elaphure_server_task(void *arg)
         led_status_set(LED_STATE_ACTIVE);
 
         // 2. 主循环：精确收齐 1 条完整 CMSIS-DAP 或 0x88 Vendor 加速命令 -> 执行 -> 返回应答
+        //    同时监听 listen_sock：若当前客户端空闲超过 3 秒（如托盘静默挂机），
+        //    允许新客户端（如 c3_pyocd.py）无缝抢占；若正在烧录/调试中则拒绝抢占保护会话。
         uint32_t stat_pkts = 0, stat_bytes = 0, stat_max_len = 0;
         int64_t stat_swd_us = 0;
         int64_t stat_last_ts = esp_timer_get_time();
+        int64_t last_cmd_us = esp_timer_get_time();
 
         while (1) {
+            fd_set rfds;
+            FD_ZERO(&rfds);
+            FD_SET(sock, &rfds);
+            FD_SET(listen_sock, &rfds);
+            int max_fd = (sock > listen_sock) ? sock : listen_sock;
+            int sel = select(max_fd + 1, &rfds, NULL, NULL, NULL);
+            if (sel < 0) {
+                break;
+            }
+
+            if (FD_ISSET(listen_sock, &rfds)) {
+                bool is_busy = (esp_timer_get_time() - last_cmd_us) < 3000000LL;
+                if (is_busy) {
+                    int rej = accept(listen_sock, NULL, NULL);
+                    if (rej >= 0) {
+                        close(rej);
+                    }
+                } else {
+                    ESP_LOGI(TAG, "当前客户端已空闲，无缝让出 3240 端口给新客户端");
+                    break;
+                }
+            }
+
+            if (!FD_ISSET(sock, &rfds)) {
+                continue;
+            }
+
             int len = recv_dap_command(sock, req_buf, EL_BUF_SIZE);
             if (len <= 0) {
                 break;
             }
+            last_cmd_us = esp_timer_get_time();
             int64_t t0 = esp_timer_get_time();
             uint32_t resp_len = (req_buf[0] == EL_VENDOR_COMMAND_PREFIX)
                                     ? el_vendor_execute(req_buf, resp_buf)
