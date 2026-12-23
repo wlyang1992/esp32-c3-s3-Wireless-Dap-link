@@ -834,12 +834,17 @@ namespace C3DAPLinkTray
         private void PauseKeilProxy()
         {
             _proxyPaused = true;
+            bool stopped = false;
             lock (_proxyLock)
             {
-                try { ElaphureNative.el_proxy_stop(); } catch { }
-                _isConnected = false;
+                if (_isConnected)
+                {
+                    try { ElaphureNative.el_proxy_stop(); } catch { }
+                    _isConnected = false;
+                    stopped = true;
+                }
             }
-            Thread.Sleep(150);
+            if (stopped) Thread.Sleep(150);
         }
 
         private void ResumeKeilProxy()
@@ -1839,7 +1844,7 @@ namespace C3DAPLinkTray
                     ForeColor = Color.FromArgb(226, 232, 240)
                 };
 
-                var btnKeilDir = new Button { Left = 16, Top = 335, Width = 155, Height = 30, Text = I18n.T("keil_dir").TrimEnd('.') };
+                var btnKeilDir = new Button { Left = 16, Top = 335, Width = 225, Height = 30, Text = I18n.T("keil_dir").TrimEnd('.') };
                 var btnFlash = new Button { Left = 432, Top = 335, Width = 130, Height = 30, Text = I18n.T("apply") };
 
                 var packLabels = new List<string>();
