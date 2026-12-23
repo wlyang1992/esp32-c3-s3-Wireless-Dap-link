@@ -89,6 +89,7 @@ static struct {
     uint32_t pending_addr;
     uint32_t next_algorithm_addr;
     uint32_t program_received;
+    uint32_t first_prog_addr;
     uint16_t outstanding_window;
     bool algorithm_loading;
     bool algorithm_loaded;
@@ -438,6 +439,9 @@ static uint32_t handle_program_page(const uint8_t *req, uint8_t *resp)
         return make_resp(resp, EL_VENDOR_STATUS_OK, EL_FLASHOS_PROGRAM_PAGE);
     }
 
+    if (s_ctx.first_prog_addr == 0) {
+        s_ctx.first_prog_addr = addr;
+    }
     bool ok = flash_syscall_exec(info->program_page_addr, info->static_base_addr,
                                  info->stack_pointer_addr, info->break_pointer_addr,
                                  addr, flash_size, info->ram_buffer_addr, 0);
@@ -452,10 +456,10 @@ fail:
 }
 
 /**
- * @brief 退出 FlashOS 前刷新 Cortex-M7 (如 STM32H7) 的 D-Cache / I-Cache
- *        防止 Keil Verify 阶段读到擦除前/后残留在缓存里的旧 0xFF
+ * @brief 进入 FlashOS 前关闭并刷新 Cortex-M7 (如 STM32H7) 的 D-Cache / I-Cache
+ *        防止 FlashOS 烧录和 Keil Verify 阶段被 M7 缓存干扰导致写入未落盘或校验读出旧 0xFF
  */
-static void cortex_m7_flush_caches(void)
+static void cortex_m7_disable_and_flush_caches(void)
 {
     uint32_t cpuid = 0;
     if (!target_read_u32(CPUID_ADDR, &cpuid)) return;
@@ -465,6 +469,12 @@ static void cortex_m7_flush_caches(void)
 
     uint32_t ccr = 0;
     if (!target_read_u32(SCB_CCR_ADDR, &ccr)) return;
+
+    if (ccr & (SCB_CCR_DC_MSK | SCB_CCR_IC_MSK)) {
+        // 先关闭 DC / IC，阻止新的缓存分配
+        uint32_t new_ccr = ccr & ~(SCB_CCR_DC_MSK | SCB_CCR_IC_MSK);
+        target_write_u32(SCB_CCR_ADDR, new_ccr);
+    }
 
     if (ccr & SCB_CCR_DC_MSK) {
         if (target_write_u32(SCB_CSSELR_ADDR, 0)) {
@@ -489,13 +499,11 @@ static void cortex_m7_flush_caches(void)
                     }
 done_dcache:
                     ap_ensure_bank0_csw(CSW_32BIT_INC);
-                    ESP_LOGI(TAG, "Cortex-M7 D-Cache 已自动刷新 (sets=%lu, ways=%lu)",
+                    ESP_LOGI(TAG, "Cortex-M7 D-Cache 已关闭并刷新 (sets=%lu, ways=%lu)",
                              (unsigned long)(sets + 1U), (unsigned long)(ways + 1U));
                 }
             }
         }
-    } else {
-        ESP_LOGI(TAG, "检测到 Cortex-M7 (CCR=0x%08lX, D-Cache 未开启)", (unsigned long)ccr);
     }
 
     if (ccr & SCB_CCR_IC_MSK) {
@@ -557,6 +565,7 @@ uint32_t el_vendor_execute(const uint8_t *request, uint8_t *response)
             el_vendor_reset();
             s_ctx.is_in_scope = true;
             ap_cache_reset();
+            cortex_m7_disable_and_flush_caches();
             ESP_LOGI(TAG, ">>> 进入 FlashOS 无线高速烧录模式! <<<");
             ret = make_resp(resp_body, EL_VENDOR_STATUS_OK, type);
         }
@@ -566,10 +575,17 @@ uint32_t el_vendor_execute(const uint8_t *request, uint8_t *response)
         if (!s_ctx.is_in_scope || plen != 0) {
             ret = make_resp(resp_body, EL_VENDOR_STATUS_FAILED, type);
         } else {
-            cortex_m7_flush_caches();
+            if (s_ctx.first_prog_addr != 0) {
+                uint32_t first_word = 0;
+                if (target_read_u32(s_ctx.first_prog_addr, &first_word)) {
+                    ESP_LOGI(TAG, "<<< 退出 FlashOS | 读回首字 [0x%08lX]=0x%08lX >>>",
+                             (unsigned long)s_ctx.first_prog_addr, (unsigned long)first_word);
+                }
+            } else {
+                ESP_LOGI(TAG, "<<< 退出 FlashOS 无线高速烧录模式 >>>");
+            }
             ret = make_resp(resp_body, EL_VENDOR_STATUS_OK, type);
             el_vendor_reset();
-            ESP_LOGI(TAG, "<<< 退出 FlashOS 无线高速烧录模式 >>>");
         }
         break;
 
