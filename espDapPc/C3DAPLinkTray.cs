@@ -633,6 +633,7 @@ namespace C3DAPLinkTray
                 return;
             }
 
+            _proxyPaused = (_workMode == "pyocd");
             var guardThread = new Thread(ReconnectLoop) { IsBackground = true };
             guardThread.Start();
 
@@ -835,13 +836,20 @@ namespace C3DAPLinkTray
         {
             _proxyPaused = true;
             bool stopped = false;
-            lock (_proxyLock)
+            if (Monitor.TryEnter(_proxyLock, 500))
             {
-                if (_isConnected)
+                try
                 {
-                    try { ElaphureNative.el_proxy_stop(); } catch { }
-                    _isConnected = false;
-                    stopped = true;
+                    if (_isConnected)
+                    {
+                        try { ElaphureNative.el_proxy_stop(); } catch { }
+                        _isConnected = false;
+                        stopped = true;
+                    }
+                }
+                finally
+                {
+                    Monitor.Exit(_proxyLock);
                 }
             }
             if (stopped) Thread.Sleep(150);
@@ -2079,9 +2087,12 @@ namespace C3DAPLinkTray
                                 UseShellExecute = false,
                                 RedirectStandardOutput = true,
                                 RedirectStandardError = true,
+                                StandardOutputEncoding = Encoding.UTF8,
+                                StandardErrorEncoding = Encoding.UTF8,
                                 CreateNoWindow = true,
                                 WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
                             };
+                            appendLog("> python " + args);
                             using (var proc = new Process { StartInfo = psi })
                             {
                                 proc.OutputDataReceived += (ps, pe) => { if (pe.Data != null) appendLog(pe.Data); };
