@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""
+ESP32-C3 Wireless DAPLink (elaphureLink TCP:3240) bridge for pyOCD.
+
+Examples:
+  # Check connection & read target core info (auto-reads IP from config.txt)
+  python c3_pyocd.py info --target stm32h743iitx
+
+  # Flash a .hex / .elf / .bin file over Wi-Fi
+  python c3_pyocd.py flash app.hex --target stm32h743iitx --freq 10000000
+
+  # Flash using a local Keil CMSIS-Pack (.pack) for any MCU (AT32 / GD32 / STM32H7)
+  python c3_pyocd.py flash app.hex --target stm32h743iitx --pack path/to/Keil.STM32H7xx_DFP.pack
+
+  # Start a wireless GDB server for VS Code Cortex-Debug / arm-none-eabi-gdb
+  python c3_pyocd.py gdb --target stm32h743iitx --port 3333
+"""
+
+import argparse
+import os
+import socket
+import struct
+import sys
+from collections import deque
+
+from pyocd.core.session import Session
+from pyocd.flash.file_programmer import FileProgrammer
+from pyocd.gdbserver.gdbserver import GDBServer
+from pyocd.probe.cmsis_dap_probe import CMSISDAPProbe
+from pyocd.probe.pydapaccess.dap_access_cmsis_dap import DAPAccessCMSISDAP
+from pyocd.probe.pydapaccess.interface.interface import Interface
+
+EL_HANDSHAKE_REQ = struct.pack(">III", 0x8A656C70, 0x00000000, 0x00000001)
+
+
+class ElaphureTCPInterface(Interface):
+    """pyOCD CMSIS-DAP Interface over elaphureLink TCP:3240."""
+
+    def __init__(self, host: str, port: int = 3240):
+        super().__init__()
+        self._host = host
+        self._port = port
+        self._sock = None
+        self._is_open = False
+        self._packet_size = 1400
+        self._packet_count = 1
+        self._pending_reqs = deque()
+        self.vid = 0x0D28
+        self.pid = 0x0204
+        self.vendor_name = "ESP32-C3 Wireless"
+        self.product_name = "ESP32-C3 Wireless DAPLink"
+        self.serial_number = f"elaphure://{host}:{port}"
+        self.is_bulk = True
+
+    @staticmethod
+    def get_all_connected_interfaces():
+        return []
+
+    def open(self):
+        if self._is_open:
+            return
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        s.settimeout(5.0)
+        s.connect((self._host, self._port))
+        s.sendall(EL_HANDSHAKE_REQ)
+        resp = self._recv_exact_from(s, 12)
+        magic, cmd, _ver = struct.unpack(">III", resp)
+        if magic != 0x8A656C70 or cmd != 0x00000000:
+            s.close()
+            raise RuntimeError(f"elaphureLink handshake failed: {resp.hex()}")
+        s.settimeout(15.0)
+        self._sock = s
+        self._pending_reqs.clear()
+        self._is_open = True
+
+    def close(self):
+        self._is_open = False
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+            self._sock = None
+
+    def set_packet_size(self, size):
+        self._packet_size = size
+
+    def get_packet_size(self):
+        return self._packet_size
+
+    def set_packet_count(self, count):
+        self._packet_count = 1  # Keep 1 in-flight over TCP for clean framing
+
+    def get_packet_count(self):
+        return self._packet_count
+
+    def get_serial_number(self):
+        return self.serial_number
+
+    def write(self, data):
+        raw = bytes(data)
+        self._pending_reqs.append(raw)
+        self._sock.sendall(raw)
+
+    def read(self):
+        req = self._pending_reqs.popleft() if self._pending_reqs else b""
+        if not req:
+            return bytearray(self._sock.recv(self._packet_size))
+        return bytearray(self._recv_dap_response(req))
+
+    @staticmethod
+    def _recv_exact_from(sock, n: int) -> bytes:
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("TCP connection closed by ESP32-C3")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def _recv_exact(self, n: int) -> bytes:
+        return self._recv_exact_from(self._sock, n)
+
+    def _recv_single_response(self, req: bytes, offset: int = 0):
+        cmd = req[offset]
+        if cmd == 0x00:  # DAP_Info
+            hdr = self._recv_exact(2)
+            body = self._recv_exact(hdr[1]) if hdr[1] else b""
+            return hdr + body, offset + 2
+        if cmd in (0x01, 0x02, 0x03, 0x04, 0x08, 0x09, 0x10, 0x11, 0x12, 0x13):
+            # Determine request length for 0x7F stepping
+            req_lens = {
+                0x01: 3, 0x02: 2, 0x03: 1, 0x04: 6, 0x08: 6,
+                0x09: 3, 0x10: 7, 0x11: 5, 0x13: 2
+            }
+            if cmd == 0x12:
+                bits = req[offset + 1]
+                rlen = 2 + (((bits if bits else 256) + 7) // 8)
+            else:
+                rlen = req_lens[cmd]
+            return self._recv_exact(2), offset + rlen
+        if cmd == 0x0A:  # DAP_ResetTarget
+            return self._recv_exact(3), offset + 1
+        if cmd == 0x05:  # DAP_Transfer
+            req_count = req[offset + 2]
+            pos = offset + 3
+            is_read_list = []
+            for _ in range(req_count):
+                r = req[pos]
+                pos += 1
+                is_read = bool(r & 0x02)
+                is_match_val = bool(r & 0x10)
+                is_match_mask = bool(r & 0x20)
+                if is_read:
+                    if is_match_val:
+                        pos += 4
+                        is_read_list.append(False)
+                    else:
+                        is_read_list.append(True)
+                else:
+                    pos += 4
+                    is_read_list.append(False)
+            hdr = self._recv_exact(3)
+            resp_count = hdr[1]
+            words_expected = sum(1 for x in is_read_list[:resp_count] if x)
+            body = self._recv_exact(words_expected * 4) if words_expected else b""
+            return hdr + body, pos
+        if cmd == 0x06:  # DAP_TransferBlock
+            cnt = req[offset + 2] | (req[offset + 3] << 8)
+            r = req[offset + 4]
+            is_read = bool(r & 0x02)
+            rlen = 5 if is_read else (5 + cnt * 4)
+            hdr = self._recv_exact(4)
+            resp_cnt = hdr[1] | (hdr[2] << 8)
+            body = self._recv_exact(resp_cnt * 4) if (is_read and resp_cnt) else b""
+            return hdr + body, offset + rlen
+        if cmd == 0x1D:  # DAP_SWD_Sequence
+            seq_cnt = req[offset + 1]
+            pos = offset + 2
+            rx_bytes = 0
+            for _ in range(seq_cnt):
+                info = req[pos]
+                pos += 1
+                cycles = info & 0x3F
+                nbytes = ((cycles if cycles else 64) + 7) // 8
+                if info & 0x80:
+                    rx_bytes += nbytes
+                else:
+                    pos += nbytes
+            hdr = self._recv_exact(2)
+            body = self._recv_exact(rx_bytes) if (hdr[1] == 0 and rx_bytes) else b""
+            return hdr + body, pos
+        if cmd == 0x7F:  # DAP_ExecuteCommands
+            hdr = self._recv_exact(2)
+            num = hdr[1]
+            out = bytearray(hdr)
+            pos = offset + 2
+            for _ in range(num):
+                sub_resp, pos = self._recv_single_response(req, pos)
+                out.extend(sub_resp)
+            return bytes(out), pos
+        # Fallback
+        return self._sock.recv(self._packet_size), len(req)
+
+    def _recv_dap_response(self, req: bytes) -> bytes:
+        resp, _ = self._recv_single_response(req, 0)
+        return resp
+
+
+def load_default_ip() -> str:
+    cfg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.txt")
+    if os.path.exists(cfg):
+        with open(cfg, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("ip="):
+                    return line[3:].strip()
+                if line and "=" not in line:
+                    return line
+    return "192.168.50.178"
+
+
+def open_session(args) -> Session:
+    iface = ElaphureTCPInterface(args.ip, args.port_dap)
+    dap = DAPAccessCMSISDAP(iface.serial_number, interface=iface)
+    probe = CMSISDAPProbe(dap)
+    options = {
+        "frequency": args.freq,
+        "connect_mode": args.connect,
+        "cmsis_dap.limit_packets": True,
+    }
+    if args.pack:
+        options["pack"] = args.pack
+    return Session(probe, target_override=args.target, options=options)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="ESP32-C3 Wireless DAPLink pyOCD CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    def add_common(p):
+        p.add_argument("--ip", default=load_default_ip(), help="ESP32-C3 IP (default: from config.txt)")
+        p.add_argument("--port-dap", type=int, default=3240, help="elaphureLink TCP port (default: 3240)")
+        p.add_argument("-t", "--target", default="cortex_m", help="Target name (e.g. stm32h743iitx, stm32f407vg)")
+        p.add_argument("-f", "--freq", type=int, default=10000000, help="SWD clock Hz (default: 10000000)")
+        p.add_argument("-M", "--connect", default="attach", choices=["attach", "halt", "pre-reset", "under-reset"],
+                       help="Connect mode (default: attach)")
+        p.add_argument("--pack", action="append", default=[], help="Path to Keil CMSIS-Pack (.pack) file")
+
+    p_info = sub.add_parser("info", help="Connect and show target info")
+    add_common(p_info)
+
+    p_flash = sub.add_parser("flash", help="Flash a .hex / .elf / .bin file")
+    add_common(p_flash)
+    p_flash.add_argument("file", help="Path to .hex / .elf / .bin firmware file")
+    p_flash.add_argument("--base-address", type=lambda x: int(x, 0), default=None, help="Base address for .bin")
+    p_flash.add_argument("--chip-erase", action="store_true", help="Full chip erase (default: sector erase)")
+    p_flash.add_argument("--no-reset", action="store_true", help="Do not reset target after flashing")
+
+    p_gdb = sub.add_parser("gdb", help="Start GDB server for VS Code / arm-none-eabi-gdb")
+    add_common(p_gdb)
+    p_gdb.add_argument("--port", type=int, default=3333, help="GDB server TCP port (default: 3333)")
+
+    args = parser.parse_args()
+
+    print(f"[C3-pyOCD] Connecting to {args.ip}:{args.port_dap} (target={args.target}, SWD={args.freq} Hz)...")
+    with open_session(args) as session:
+        board = session.board
+        target = board.target
+        print(f"[C3-pyOCD] Connected! Target: {board.target_type} | DPIDR: 0x{target.dp.dpidr.idr:08X}")
+
+        if args.cmd == "info":
+            for i, core in target.cores.items():
+                print(f"  Core {i}: {core.name} (state={core.get_state().name})")
+            return
+
+        if args.cmd == "flash":
+            if not os.path.exists(args.file):
+                print(f"[ERROR] File not found: {args.file}", file=sys.stderr)
+                sys.exit(1)
+            print(f"[C3-pyOCD] Flashing {args.file} ...")
+            programmer = FileProgrammer(
+                session,
+                chip_erase="chip" if args.chip_erase else "sector",
+                smart_flash=True,
+                trust_crc=False,
+            )
+            programmer.program(args.file, base_address=args.base_address)
+            if not args.no_reset:
+                print("[C3-pyOCD] Resetting target...")
+                target.reset()
+            print("[C3-pyOCD] Flash complete!")
+            return
+
+        if args.cmd == "gdb":
+            print(f"[C3-pyOCD] Starting GDB server on localhost:{args.port} (Ctrl+C to stop)...")
+            gdb = GDBServer(session, core=0)
+            gdb.start()
+            try:
+                while gdb.is_alive():
+                    gdb.join(0.5)
+            except KeyboardInterrupt:
+                gdb.stop()
+
+
+if __name__ == "__main__":
+    main()
