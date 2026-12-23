@@ -372,18 +372,28 @@ def main():
             if not os.path.exists(args.file):
                 print(f"[ERROR] File not found: {args.file}", file=sys.stderr)
                 sys.exit(1)
-            print(f"[C3-pyOCD] Flashing {args.file} ...")
+            print(f"[C3-pyOCD] Flashing {args.file} ...", flush=True)
+            last_pct = [-1]
+
+            def on_progress(pct: float):
+                val = int(max(0.0, min(1.0, pct)) * 100)
+                if val != last_pct[0]:
+                    last_pct[0] = val
+                    print(f"PROGRESS:{val}", flush=True)
+
             programmer = FileProgrammer(
                 session,
+                progress=on_progress,
                 chip_erase="chip" if args.chip_erase else "sector",
                 smart_flash=True,
                 trust_crc=False,
             )
             programmer.program(args.file, base_address=args.base_address)
             if not args.no_reset:
-                print("[C3-pyOCD] Resetting target...")
+                print("[C3-pyOCD] Resetting target...", flush=True)
                 target.reset()
-            print("[C3-pyOCD] Flash complete!")
+            print("PROGRESS:100", flush=True)
+            print("[C3-pyOCD] Flash complete!", flush=True)
             return
 
         if args.cmd == "gdb":

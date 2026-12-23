@@ -1845,11 +1845,23 @@ namespace C3DAPLinkTray
 
                 var logBox = new TextBox
                 {
-                    Left = 16, Top = 110, Width = 546, Height = 215,
+                    Left = 16, Top = 110, Width = 546, Height = 185,
                     Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
                     Font = new Font("Consolas", 9f),
                     BackColor = Color.FromArgb(15, 23, 42),
                     ForeColor = Color.FromArgb(226, 232, 240)
+                };
+
+                var progressBar = new ProgressBar
+                {
+                    Left = 16, Top = 303, Width = 492, Height = 20,
+                    Minimum = 0, Maximum = 100, Value = 0
+                };
+                var lblPct = new Label
+                {
+                    Left = 514, Top = 305, Width = 48, Height = 18,
+                    TextAlign = ContentAlignment.MiddleRight,
+                    Text = "0%"
                 };
 
                 var btnKeilDir = new Button { Left = 16, Top = 335, Width = 225, Height = 30, Text = I18n.T("keil_dir").TrimEnd('.') };
@@ -2038,8 +2050,35 @@ namespace C3DAPLinkTray
                     populatePacks();
                 };
 
+                Action<int> setProgress = (pct) =>
+                {
+                    if (form.IsDisposed || !form.IsHandleCreated) return;
+                    try
+                    {
+                        form.BeginInvoke(new Action(() =>
+                        {
+                            if (!progressBar.IsDisposed)
+                            {
+                                int v = Math.Max(0, Math.Min(100, pct));
+                                progressBar.Value = v;
+                                lblPct.Text = v + "%";
+                            }
+                        }));
+                    }
+                    catch { }
+                };
+
                 Action<string> appendLog = (line) =>
                 {
+                    if (line.StartsWith("PROGRESS:"))
+                    {
+                        int pct;
+                        if (int.TryParse(line.Substring(9).Trim(), out pct))
+                        {
+                            setProgress(pct);
+                        }
+                        return;
+                    }
                     if (form.IsDisposed || !form.IsHandleCreated) return;
                     try
                     {
@@ -2064,6 +2103,7 @@ namespace C3DAPLinkTray
                     }
 
                     btnFlash.Enabled = false;
+                    setProgress(0);
                     logBox.Clear();
                     appendLog(string.Format("Starting pyOCD flash: target={0} | ip={1}", tgt, _deviceIp));
 
@@ -2136,6 +2176,8 @@ namespace C3DAPLinkTray
                 form.Controls.Add(cmbTarget);
                 form.Controls.Add(lblPackInfo);
                 form.Controls.Add(logBox);
+                form.Controls.Add(progressBar);
+                form.Controls.Add(lblPct);
                 form.Controls.Add(btnKeilDir);
                 form.Controls.Add(btnFlash);
                 form.ShowDialog();
