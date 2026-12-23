@@ -1,0 +1,19 @@
+# ESP-IDF build artifacts
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+
+# Editor / IDE
+.vscode/
+.clangd
+.cache/
+*.swp
+
+# PC Tool runtime & archives
+espDapPc/config.txt
+*.rar
+*.zip
+*.log
+*.pdb

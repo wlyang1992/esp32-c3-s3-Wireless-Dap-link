@@ -1,0 +1,15 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "pin_config.c"
+        "led_status.c"
+        "wifi_manager.c"
+        "uart_bridge.c"
+        "swd_driver.c"
+        "cmsis_dap.c"
+        "el_vendor.c"
+        "elaphure_server.c"
+        "web_console.c"
+    INCLUDE_DIRS
+        "."
+)
