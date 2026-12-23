@@ -277,7 +277,85 @@ def main():
     add_common(p_gdb)
     p_gdb.add_argument("--port", type=int, default=3333, help="GDB server TCP port (default: 3333)")
 
+    p_lp = sub.add_parser("list-pack", help="List MCU target names inside a .pack file or unpacked DFP folder")
+    p_lp.add_argument("pack_path", help="Path to .pack file or unpacked pack directory")
+
+    p_sk = sub.add_parser("scan-keil", help="Scan installed DFP packs from a Keil MDK root directory")
+    p_sk.add_argument("keil_dir", help="Keil MDK root directory (containing TOOLS.INI)")
+
     args = parser.parse_args()
+
+    if args.cmd == "list-pack":
+        from pyocd.target.pack import cmsis_pack
+        from pyocd.target.pack.pack_target import ManagedPacks
+        pack = cmsis_pack.CmsisPack(args.pack_path)
+        seen = set()
+        for dev in pack.devices:
+            name = dev.part_number.lower()
+            if name and name not in seen:
+                seen.add(name)
+                print(name)
+        return
+
+    if args.cmd == "scan-keil":
+        pack_roots = []
+        tools_ini = os.path.join(args.keil_dir, "TOOLS.INI")
+        if os.path.exists(tools_ini):
+            with open(tools_ini, "r", encoding="latin-1", errors="ignore") as f:
+                for line in f:
+                    if line.strip().upper().startswith("RTEPATH="):
+                        val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                        if val and os.path.isdir(val):
+                            pack_roots.append(val)
+        default_arm_pack = os.path.join(args.keil_dir, "ARM", "PACK")
+        if os.path.isdir(default_arm_pack) and default_arm_pack not in pack_roots:
+            pack_roots.append(default_arm_pack)
+
+        found = []
+        for root in pack_roots:
+            try:
+                vendors = sorted(os.listdir(root))
+            except OSError:
+                continue
+            for vendor in vendors:
+                if vendor.startswith("."):
+                    continue
+                vdir = os.path.join(root, vendor)
+                if not os.path.isdir(vdir):
+                    continue
+                try:
+                    packs = sorted(os.listdir(vdir))
+                except OSError:
+                    continue
+                for pname in packs:
+                    pdir = os.path.join(vdir, pname)
+                    if not os.path.isdir(pdir):
+                        continue
+                    try:
+                        vers = sorted(
+                            [d for d in os.listdir(pdir) if os.path.isdir(os.path.join(pdir, d))],
+                            reverse=True
+                        )
+                    except OSError:
+                        continue
+                    for ver in vers:
+                        ver_dir = os.path.join(pdir, ver)
+                        pdscs = [fn for fn in os.listdir(ver_dir) if fn.lower().endswith(".pdsc")]
+                        if not pdscs:
+                            continue
+                        pdsc_path = os.path.join(ver_dir, pdscs[0])
+                        try:
+                            with open(pdsc_path, "r", encoding="utf-8", errors="ignore") as pf:
+                                head = pf.read(65536)
+                            if "<devices>" not in head and "<device " not in head:
+                                continue
+                        except OSError:
+                            continue
+                        found.append((f"{vendor} / {pname} ({ver})", ver_dir))
+                        break  # Keep newest version per pack
+        for label, path in found:
+            print(f"{label}|{path}")
+        return
 
     print(f"[C3-pyOCD] Connecting to {args.ip}:{args.port_dap} (target={args.target}, SWD={args.freq} Hz)...")
     with open_session(args) as session:

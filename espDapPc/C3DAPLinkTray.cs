@@ -64,9 +64,12 @@ namespace C3DAPLinkTray
                 { "uart2_baud", "UART 2 Baudrate (8081)" },
                 { "custom_baud", "Custom Baudrate..." },
                 { "reset_target", "Reset Target (nRESET)" },
-                { "pyocd_flash", "Flash Firmware (pyOCD .hex/.elf)..." },
-                { "gdb_mode", "Mode: GCC / pyOCD GDB Server (:3333)" },
-                { "gdb_running", "GCC GDB Server :3333 ({0})" },
+                { "pyocd_flash", "Flash Firmware (pyOCD)..." },
+                { "mode_menu", "Work Mode" },
+                { "mode_keil", "Keil Mode (elaphureLink)" },
+                { "mode_pyocd", "pyOCD Mode (Flash / GDB :3333)" },
+                { "keil_dir", "Set Keil Root Directory..." },
+                { "gdb_running", "pyOCD Mode :3333 ({0})" },
                 { "pin_config", "Configure GPIO Pins..." },
                 { "web_console", "Open Web Console" },
                 { "discover", "Search LAN Devices..." },
@@ -138,9 +141,12 @@ namespace C3DAPLinkTray
                 { "uart2_baud", "串口 2 波特率 (8081)" },
                 { "custom_baud", "自定义波特率..." },
                 { "reset_target", "一键复位目标板 (nRESET)" },
-                { "pyocd_flash", "烧录固件 (pyOCD .hex/.elf)..." },
-                { "gdb_mode", "模式: GCC / pyOCD GDB 调试 (:3333)" },
-                { "gdb_running", "GCC GDB 服务 :3333 ({0})" },
+                { "pyocd_flash", "烧录固件 (pyOCD)..." },
+                { "mode_menu", "模式选择" },
+                { "mode_keil", "Keil 烧录 (elaphureLink)" },
+                { "mode_pyocd", "pyOCD 烧录 / GDB (:3333)" },
+                { "keil_dir", "配置 Keil 根目录 (继承芯片包)..." },
+                { "gdb_running", "pyOCD 模式 :3333 ({0})" },
                 { "pin_config", "配置硬件管脚..." },
                 { "web_console", "打开网页控制台" },
                 { "discover", "搜索局域网设备..." },
@@ -212,9 +218,12 @@ namespace C3DAPLinkTray
                 { "uart2_baud", "UART 2 Скорость (8081)" },
                 { "custom_baud", "Своя скорость..." },
                 { "reset_target", "Сброс цели (nRESET)" },
-                { "pyocd_flash", "Прошить (pyOCD .hex/.elf)..." },
-                { "gdb_mode", "Режим: GCC / pyOCD GDB (:3333)" },
-                { "gdb_running", "GCC GDB :3333 ({0})" },
+                { "pyocd_flash", "Прошить (pyOCD)..." },
+                { "mode_menu", "Режим работы" },
+                { "mode_keil", "Режим Keil (elaphureLink)" },
+                { "mode_pyocd", "Режим pyOCD (Flash / GDB :3333)" },
+                { "keil_dir", "Папка Keil (пакеты MCU)..." },
+                { "gdb_running", "pyOCD :3333 ({0})" },
                 { "pin_config", "Настройка пинов GPIO..." },
                 { "web_console", "Открыть веб-консоль" },
                 { "discover", "Поиск устройств в сети..." },
@@ -287,8 +296,11 @@ namespace C3DAPLinkTray
                 { "custom_baud", "カスタムボーレート..." },
                 { "reset_target", "ターゲットリセット (nRESET)" },
                 { "pyocd_flash", "ファームウェア書込 (pyOCD)..." },
-                { "gdb_mode", "モード: GCC / pyOCD GDB (:3333)" },
-                { "gdb_running", "GCC GDB :3333 ({0})" },
+                { "mode_menu", "動作モード" },
+                { "mode_keil", "Keil モード (elaphureLink)" },
+                { "mode_pyocd", "pyOCD モード (書込 / GDB :3333)" },
+                { "keil_dir", "Keil ルート設定 (Pack継承)..." },
+                { "gdb_running", "pyOCD :3333 ({0})" },
                 { "pin_config", "GPIO ピン設定..." },
                 { "web_console", "Web コンソールを開く" },
                 { "discover", "LAN デバイスを検索..." },
@@ -361,8 +373,11 @@ namespace C3DAPLinkTray
                 { "custom_baud", "Benutzerdefinierte Baudrate..." },
                 { "reset_target", "Ziel zurücksetzen (nRESET)" },
                 { "pyocd_flash", "Firmware flashen (pyOCD)..." },
-                { "gdb_mode", "Modus: GCC / pyOCD GDB (:3333)" },
-                { "gdb_running", "GCC GDB :3333 ({0})" },
+                { "mode_menu", "Arbeitsmodus" },
+                { "mode_keil", "Keil-Modus (elaphureLink)" },
+                { "mode_pyocd", "pyOCD-Modus (Flash / GDB :3333)" },
+                { "keil_dir", "Keil-Verzeichnis festlegen..." },
+                { "gdb_running", "pyOCD :3333 ({0})" },
                 { "pin_config", "GPIO-Pins konfigurieren..." },
                 { "web_console", "Web-Konsole öffnen" },
                 { "discover", "LAN-Geräte suchen..." },
@@ -435,8 +450,11 @@ namespace C3DAPLinkTray
                 { "custom_baud", "Baudios personalizados..." },
                 { "reset_target", "Reiniciar objetivo (nRESET)" },
                 { "pyocd_flash", "Flashear firmware (pyOCD)..." },
-                { "gdb_mode", "Modo: GCC / pyOCD GDB (:3333)" },
-                { "gdb_running", "GCC GDB :3333 ({0})" },
+                { "mode_menu", "Modo de trabajo" },
+                { "mode_keil", "Modo Keil (elaphureLink)" },
+                { "mode_pyocd", "Modo pyOCD (Flash / GDB :3333)" },
+                { "keil_dir", "Carpeta raíz de Keil..." },
+                { "gdb_running", "pyOCD :3333 ({0})" },
                 { "pin_config", "Configurar pines GPIO..." },
                 { "web_console", "Abrir consola web" },
                 { "discover", "Buscar dispositivos LAN..." },
@@ -532,8 +550,11 @@ namespace C3DAPLinkTray
         private ToolStripMenuItem _customBaud1Item;
         private ToolStripMenuItem _customBaud2Item;
         private ToolStripMenuItem _resetItem;
+        private ToolStripMenuItem _modeMenu;
+        private ToolStripMenuItem _modeKeilItem;
+        private ToolStripMenuItem _modePyocdItem;
         private ToolStripMenuItem _pyocdFlashItem;
-        private ToolStripMenuItem _gdbModeItem;
+        private ToolStripMenuItem _keilDirItem;
         private ToolStripMenuItem _pinItem;
         private ToolStripMenuItem _webItem;
         private ToolStripMenuItem _discoverItem;
@@ -552,6 +573,8 @@ namespace C3DAPLinkTray
         private volatile bool _vendorFastMode = true;
         private volatile bool _proxyPaused = false;
         private volatile bool _gdbModeActive = false;
+        private string _workMode = "keil";
+        private string _keilRootDir = "";
         private Process _gdbProc = null;
         private string _pyocdTarget = "stm32h743xx";
         private string _pyocdFile = "";
@@ -571,6 +594,10 @@ namespace C3DAPLinkTray
 
             _configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.txt");
             LoadConfig();
+            if (string.IsNullOrWhiteSpace(_keilRootDir))
+            {
+                _keilRootDir = DetectKeilDirectory();
+            }
 
             _hIconConnected = CreateEsp32HIcon(Color.FromArgb(34, 197, 94));
             _hIconDisconnected = CreateEsp32HIcon(Color.FromArgb(239, 68, 68));
@@ -609,7 +636,14 @@ namespace C3DAPLinkTray
             var guardThread = new Thread(ReconnectLoop) { IsBackground = true };
             guardThread.Start();
 
-            ShowBalloon(I18n.T("started_title"), I18n.T("started_msg", _deviceIp));
+            if (_workMode == "pyocd")
+            {
+                SwitchWorkMode("pyocd", false);
+            }
+            else
+            {
+                ShowBalloon(I18n.T("started_title"), I18n.T("started_msg", _deviceIp));
+            }
         }
 
         private ContextMenuStrip BuildContextMenu()
@@ -618,9 +652,15 @@ namespace C3DAPLinkTray
             _baudMenu1 = BuildBaudMenu(1, out _customBaud1Item);
             _baudMenu2 = BuildBaudMenu(2, out _customBaud2Item);
             _resetItem = new ToolStripMenuItem("", null, (s, e) => ResetTarget());
+            _modeMenu = new ToolStripMenuItem();
+            _modeKeilItem = new ToolStripMenuItem("", null, (s, e) => SwitchWorkMode("keil", true));
+            _modePyocdItem = new ToolStripMenuItem("", null, (s, e) => SwitchWorkMode("pyocd", true));
+            _modeMenu.DropDownItems.Add(_modeKeilItem);
+            _modeMenu.DropDownItems.Add(_modePyocdItem);
+
             _pyocdFlashItem = new ToolStripMenuItem("", null, (s, e) => PromptPyocdFlash());
-            _gdbModeItem = new ToolStripMenuItem { CheckOnClick = true, Checked = false };
-            _gdbModeItem.Click += (s, e) => ToggleGdbMode(_gdbModeItem.Checked);
+            _pyocdFlashItem.Visible = (_workMode == "pyocd");
+            _keilDirItem = new ToolStripMenuItem("", null, (s, e) => PromptSetKeilRoot());
             _pinItem = new ToolStripMenuItem("", null, (s, e) => PromptPinConfig());
             _webItem = new ToolStripMenuItem("", null, (s, e) => OpenWebConsole());
             _discoverItem = new ToolStripMenuItem("", null, (s, e) => PromptDiscoverDevices());
@@ -674,8 +714,8 @@ namespace C3DAPLinkTray
             menu.Items.Add(_baudMenu1);
             menu.Items.Add(_baudMenu2);
             menu.Items.Add(_resetItem);
+            menu.Items.Add(_modeMenu);
             menu.Items.Add(_pyocdFlashItem);
-            menu.Items.Add(_gdbModeItem);
             menu.Items.Add(_pinItem);
             menu.Items.Add(_webItem);
             menu.Items.Add(new ToolStripSeparator());
@@ -684,6 +724,7 @@ namespace C3DAPLinkTray
             menu.Items.Add(_reconnectItem);
             menu.Items.Add(_autoStartItem);
             menu.Items.Add(_vendorFastItem);
+            menu.Items.Add(_keilDirItem);
             menu.Items.Add(_driverItem);
             menu.Items.Add(_langMenu);
             menu.Items.Add(new ToolStripSeparator());
@@ -705,8 +746,14 @@ namespace C3DAPLinkTray
             _customBaud1Item.Text = I18n.T("custom_baud");
             _customBaud2Item.Text = I18n.T("custom_baud");
             _resetItem.Text = I18n.T("reset_target");
+            _modeMenu.Text = I18n.T("mode_menu");
+            _modeKeilItem.Text = I18n.T("mode_keil");
+            _modePyocdItem.Text = I18n.T("mode_pyocd");
+            _modeKeilItem.Checked = (_workMode != "pyocd");
+            _modePyocdItem.Checked = (_workMode == "pyocd");
             _pyocdFlashItem.Text = I18n.T("pyocd_flash");
-            _gdbModeItem.Text = I18n.T("gdb_mode");
+            _pyocdFlashItem.Visible = (_workMode == "pyocd");
+            _keilDirItem.Text = I18n.T("keil_dir");
             _pinItem.Text = I18n.T("pin_config");
             _webItem.Text = I18n.T("web_console");
             _discoverItem.Text = I18n.T("discover");
@@ -747,6 +794,10 @@ namespace C3DAPLinkTray
                         I18n.CurrentLang = line.Substring(5).Trim();
                     else if (line.StartsWith("vendor="))
                         _vendorFastMode = (line.Substring(7).Trim() != "0");
+                    else if (line.StartsWith("mode="))
+                        _workMode = line.Substring(5).Trim();
+                    else if (line.StartsWith("keil_dir="))
+                        _keilRootDir = line.Substring(9).Trim();
                     else if (line.StartsWith("pyocd_target="))
                         _pyocdTarget = line.Substring(13).Trim();
                     else if (line.StartsWith("pyocd_file="))
@@ -765,8 +816,8 @@ namespace C3DAPLinkTray
             try
             {
                 File.WriteAllText(_configPath, string.Format(
-                    "ip={0}\nlang={1}\nvendor={2}\npyocd_target={3}\npyocd_file={4}\npyocd_pack={5}\n",
-                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _pyocdTarget, _pyocdFile, _pyocdPack));
+                    "ip={0}\nlang={1}\nvendor={2}\nmode={3}\nkeil_dir={4}\npyocd_target={5}\npyocd_file={6}\npyocd_pack={7}\n",
+                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack));
             }
             catch { }
         }
@@ -1580,26 +1631,32 @@ namespace C3DAPLinkTray
             catch { }
         }
 
-        private void ToggleGdbMode(bool enable)
+        private void SwitchWorkMode(string mode, bool showTip)
         {
             string pyScript = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            if (enable)
+            if (mode == "pyocd")
             {
                 if (!File.Exists(pyScript))
                 {
-                    _gdbModeItem.Checked = false;
                     MessageBox.Show("c3_pyocd.py not found in:\n" + AppDomain.CurrentDomain.BaseDirectory,
                         "pyOCD", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
+                _workMode = "pyocd";
                 _gdbModeActive = true;
+                _modeKeilItem.Checked = false;
+                _modePyocdItem.Checked = true;
+                _pyocdFlashItem.Visible = true;
+                SaveConfig();
+
                 PauseKeilProxy();
                 StopGdbProcess();
                 try
                 {
+                    string targetName = string.IsNullOrWhiteSpace(_pyocdTarget) ? "stm32h743xx" : _pyocdTarget;
                     string args = string.Format("-u \"{0}\" gdb --ip {1} -t {2} --port 3333",
-                        pyScript, _deviceIp, string.IsNullOrWhiteSpace(_pyocdTarget) ? "stm32h743xx" : _pyocdTarget);
-                    if (!string.IsNullOrWhiteSpace(_pyocdPack) && File.Exists(_pyocdPack))
+                        pyScript, _deviceIp, targetName);
+                    if (!string.IsNullOrWhiteSpace(_pyocdPack) && (File.Exists(_pyocdPack) || Directory.Exists(_pyocdPack)))
                     {
                         args += string.Format(" --pack \"{0}\"", _pyocdPack);
                     }
@@ -1612,23 +1669,116 @@ namespace C3DAPLinkTray
                         WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
                     };
                     _gdbProc = Process.Start(psi);
-                    UpdateUiState(true, "gdb_running", _pyocdTarget);
-                    ShowBalloon("GCC / pyOCD GDB Server", "Listening on localhost:3333 (" + _pyocdTarget + ")");
+                    UpdateUiState(true, "gdb_running", targetName);
+                    if (showTip)
+                        ShowBalloon("pyOCD Mode", "Flash ready & GDB Server :3333 (" + targetName + ")");
                 }
                 catch (Exception ex)
                 {
                     _gdbModeActive = false;
-                    _gdbModeItem.Checked = false;
-                    ResumeKeilProxy();
                     MessageBox.Show("Failed to start python / pyOCD:\n" + ex.Message, "pyOCD", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             else
             {
+                _workMode = "keil";
                 _gdbModeActive = false;
+                _modeKeilItem.Checked = true;
+                _modePyocdItem.Checked = false;
+                _pyocdFlashItem.Visible = false;
+                SaveConfig();
+
                 StopGdbProcess();
                 ResumeKeilProxy();
-                ShowBalloon("Keil Mode", "Switched back to Keil (elaphureLink) mode");
+                if (showTip)
+                    ShowBalloon("Keil Mode", "Switched to Keil (elaphureLink) mode");
+            }
+        }
+
+        private List<string> RunPyocdHelper(string subArgs)
+        {
+            var lines = new List<string>();
+            string pyScript = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
+            if (!File.Exists(pyScript)) return lines;
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "python",
+                    Arguments = string.Format("\"{0}\" {1}", pyScript, subArgs),
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                    WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    string output = proc.StandardOutput.ReadToEnd();
+                    proc.WaitForExit(10000);
+                    if (!string.IsNullOrEmpty(output))
+                    {
+                        foreach (string raw in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string s = raw.Trim();
+                            if (!string.IsNullOrEmpty(s)) lines.Add(s);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return lines;
+        }
+
+        private void PromptSetKeilRoot()
+        {
+            using (var form = new Form())
+            {
+                form.Text = I18n.T("keil_dir").TrimEnd('.');
+                form.Width = 460;
+                form.Height = 165;
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.StartPosition = FormStartPosition.CenterScreen;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+
+                var lbl = new Label { Left = 16, Top = 14, Width = 420, Text = "Keil MDK root directory (containing TOOLS.INI):" };
+                var box = new TextBox { Left = 16, Top = 38, Width = 335, Text = _keilRootDir };
+                var browseBtn = new Button { Text = "...", Left = 357, Top = 36, Width = 75, Height = 24 };
+                browseBtn.Click += (s, e) =>
+                {
+                    using (var fbd = new FolderBrowserDialog())
+                    {
+                        fbd.Description = "Select Keil MDK root directory (containing TOOLS.INI)";
+                        if (Directory.Exists(box.Text)) fbd.SelectedPath = box.Text;
+                        if (fbd.ShowDialog() == DialogResult.OK) box.Text = fbd.SelectedPath;
+                    }
+                };
+
+                var okBtn = new Button { Text = I18n.T("apply"), Left = 322, Top = 80, Width = 110, Height = 28 };
+                okBtn.Click += (s, e) =>
+                {
+                    string dir = box.Text.Trim().Trim('"');
+                    if (!string.IsNullOrEmpty(dir) && !File.Exists(Path.Combine(dir, "TOOLS.INI")))
+                    {
+                        MessageBox.Show("TOOLS.INI not found in:\n" + dir, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    _keilRootDir = dir;
+                    SaveConfig();
+                    int count = string.IsNullOrEmpty(dir) ? 0 : RunPyocdHelper(string.Format("scan-keil \"{0}\"", dir)).Count;
+                    MessageBox.Show(string.Format("Saved Keil root directory!\nInherited {0} installed Keil DFP pack(s).", count),
+                        form.Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    form.DialogResult = DialogResult.OK;
+                    form.Close();
+                };
+
+                form.Controls.Add(lbl);
+                form.Controls.Add(box);
+                form.Controls.Add(browseBtn);
+                form.Controls.Add(okBtn);
+                form.AcceptButton = okBtn;
+                form.ShowDialog();
             }
         }
 
@@ -1642,59 +1792,228 @@ namespace C3DAPLinkTray
                 return;
             }
 
+            string[] builtinTargets = {
+                "stm32h743xx", "stm32h750xx", "stm32f407vg", "stm32f103rc",
+                "stm32g431cb", "stm32f429zi", "cortex_m"
+            };
+
             using (var form = new Form())
             {
                 form.Text = I18n.T("pyocd_flash").TrimEnd('.');
-                form.Width = 560;
-                form.Height = 390;
+                form.Width = 590;
+                form.Height = 420;
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
 
-                var lblFile = new Label { Left = 16, Top = 14, Width = 110, Text = "Firmware (.hex/.elf):" };
-                var txtFile = new TextBox { Left = 130, Top = 11, Width = 335, Text = _pyocdFile };
-                var btnFile = new Button { Left = 472, Top = 10, Width = 62, Height = 23, Text = "..." };
-                btnFile.Click += (s, e) =>
-                {
-                    using (var ofd = new OpenFileDialog())
-                    {
-                        ofd.Filter = "Firmware (*.hex;*.elf;*.axf;*.bin)|*.hex;*.elf;*.axf;*.bin|All Files (*.*)|*.*";
-                        if (File.Exists(txtFile.Text)) ofd.InitialDirectory = Path.GetDirectoryName(txtFile.Text);
-                        if (ofd.ShowDialog() == DialogResult.OK) txtFile.Text = ofd.FileName;
-                    }
-                };
+                var lblFile = new Label { Left = 16, Top = 15, Width = 115, Text = "Firmware (.hex/.elf):" };
+                var txtFile = new TextBox { Left = 135, Top = 12, Width = 355, Text = _pyocdFile };
+                var btnFile = new Button { Left = 496, Top = 11, Width = 66, Height = 23, Text = "..." };
 
-                var lblTarget = new Label { Left = 16, Top = 44, Width = 110, Text = "Target MCU:" };
-                var cmbTarget = new ComboBox { Left = 130, Top = 41, Width = 200, DropDownStyle = ComboBoxStyle.DropDown };
-                cmbTarget.Items.AddRange(new object[] {
-                    "stm32h743xx", "stm32h750xx", "stm32f407vg", "stm32f103rc",
-                    "stm32g431cb", "stm32f429zi", "at32f403acgt7", "cortex_m"
-                });
-                cmbTarget.Text = string.IsNullOrWhiteSpace(_pyocdTarget) ? "stm32h743xx" : _pyocdTarget;
+                var lblPack = new Label { Left = 16, Top = 46, Width = 115, Text = "Keil / CMSIS Pack:" };
+                var cmbPack = new ComboBox { Left = 135, Top = 43, Width = 355, DropDownStyle = ComboBoxStyle.DropDown };
+                var btnPack = new Button { Left = 496, Top = 42, Width = 66, Height = 23, Text = "..." };
 
-                var lblPack = new Label { Left = 16, Top = 74, Width = 110, Text = "CMSIS Pack (opt):" };
-                var txtPack = new TextBox { Left = 130, Top = 71, Width = 335, Text = _pyocdPack };
-                var btnPack = new Button { Left = 472, Top = 70, Width = 62, Height = 23, Text = "..." };
-                btnPack.Click += (s, e) =>
-                {
-                    using (var ofd = new OpenFileDialog())
-                    {
-                        ofd.Filter = "CMSIS Pack (*.pack)|*.pack|All Files (*.*)|*.*";
-                        if (ofd.ShowDialog() == DialogResult.OK) txtPack.Text = ofd.FileName;
-                    }
-                };
+                var lblTarget = new Label { Left = 16, Top = 77, Width = 115, Text = "Target MCU:" };
+                var cmbTarget = new ComboBox { Left = 135, Top = 74, Width = 260, DropDownStyle = ComboBoxStyle.DropDown };
+                var lblPackInfo = new Label { Left = 402, Top = 77, Width = 165, ForeColor = Color.Gray, Text = "" };
 
                 var logBox = new TextBox
                 {
-                    Left = 16, Top = 108, Width = 518, Height = 195,
+                    Left = 16, Top = 110, Width = 546, Height = 215,
                     Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
                     Font = new Font("Consolas", 9f),
                     BackColor = Color.FromArgb(15, 23, 42),
                     ForeColor = Color.FromArgb(226, 232, 240)
                 };
 
-                var btnFlash = new Button { Left = 414, Top = 312, Width = 120, Height = 30, Text = I18n.T("apply") };
+                var btnKeilDir = new Button { Left = 16, Top = 335, Width = 155, Height = 30, Text = I18n.T("keil_dir").TrimEnd('.') };
+                var btnFlash = new Button { Left = 432, Top = 335, Width = 130, Height = 30, Text = I18n.T("apply") };
+
+                var packLabels = new List<string>();
+                var packPaths = new List<string>();
+                bool suppressEvents = true;
+
+                Func<string> getSelectedPackPath = () =>
+                {
+                    int idx = cmbPack.SelectedIndex;
+                    if (idx >= 0 && idx < packPaths.Count && cmbPack.Text == packLabels[idx])
+                        return packPaths[idx];
+                    string txt = cmbPack.Text.Trim().Trim('"');
+                    if (txt.StartsWith("(")) return "";
+                    return txt;
+                };
+
+                Action saveCurrentSelection = () =>
+                {
+                    if (suppressEvents) return;
+                    _pyocdFile = txtFile.Text.Trim().Trim('"');
+                    _pyocdPack = getSelectedPackPath();
+                    if (!string.IsNullOrWhiteSpace(cmbTarget.Text))
+                        _pyocdTarget = cmbTarget.Text.Trim();
+                    SaveConfig();
+                };
+
+                Action<string, bool> loadTargetsForPack = (packPath, keepSavedTarget) =>
+                {
+                    if (string.IsNullOrWhiteSpace(packPath))
+                    {
+                        cmbTarget.Items.Clear();
+                        cmbTarget.Items.AddRange(builtinTargets);
+                        lblPackInfo.Text = "Built-in targets";
+                        if (keepSavedTarget && !string.IsNullOrWhiteSpace(_pyocdTarget))
+                            cmbTarget.Text = _pyocdTarget;
+                        else if (cmbTarget.Items.Count > 0)
+                            cmbTarget.SelectedIndex = 0;
+                        return;
+                    }
+
+                    lblPackInfo.Text = "Loading MCUs...";
+                    cmbTarget.Enabled = false;
+                    Task.Run(() =>
+                    {
+                        var devs = RunPyocdHelper(string.Format("list-pack \"{0}\"", packPath));
+                        try
+                        {
+                            if (!form.IsDisposed && form.IsHandleCreated)
+                            {
+                                form.BeginInvoke(new Action(() =>
+                                {
+                                    bool prevSuppress = suppressEvents;
+                                    suppressEvents = true;
+                                    cmbTarget.Items.Clear();
+                                    if (devs.Count > 0)
+                                    {
+                                        foreach (string d in devs) cmbTarget.Items.Add(d);
+                                        lblPackInfo.Text = devs.Count + " MCU(s)";
+                                        if (keepSavedTarget && devs.Contains(_pyocdTarget))
+                                            cmbTarget.Text = _pyocdTarget;
+                                        else
+                                            cmbTarget.SelectedIndex = 0;
+                                    }
+                                    else
+                                    {
+                                        cmbTarget.Items.AddRange(builtinTargets);
+                                        lblPackInfo.Text = "No devices found";
+                                    }
+                                    cmbTarget.Enabled = true;
+                                    suppressEvents = prevSuppress;
+                                    saveCurrentSelection();
+                                }));
+                            }
+                        }
+                        catch { }
+                    });
+                };
+
+                Action populatePacks = () =>
+                {
+                    suppressEvents = true;
+                    packLabels.Clear();
+                    packPaths.Clear();
+                    cmbPack.Items.Clear();
+
+                    packLabels.Add("(Built-in pyOCD Targets)");
+                    packPaths.Add("");
+                    cmbPack.Items.Add(packLabels[0]);
+
+                    if (!string.IsNullOrWhiteSpace(_keilRootDir) && Directory.Exists(_keilRootDir))
+                    {
+                        var keilPacks = RunPyocdHelper(string.Format("scan-keil \"{0}\"", _keilRootDir));
+                        foreach (string line in keilPacks)
+                        {
+                            string[] parts = line.Split(new[] { '|' }, 2);
+                            if (parts.Length == 2)
+                            {
+                                packLabels.Add("[Keil] " + parts[0]);
+                                packPaths.Add(parts[1]);
+                                cmbPack.Items.Add("[Keil] " + parts[0]);
+                            }
+                        }
+                    }
+
+                    int selIdx = 0;
+                    if (!string.IsNullOrWhiteSpace(_pyocdPack))
+                    {
+                        int found = packPaths.FindIndex(p => string.Equals(p, _pyocdPack, StringComparison.OrdinalIgnoreCase));
+                        if (found >= 0)
+                        {
+                            selIdx = found;
+                        }
+                        else
+                        {
+                            string lbl = Path.GetFileName(_pyocdPack);
+                            packLabels.Add(lbl);
+                            packPaths.Add(_pyocdPack);
+                            cmbPack.Items.Add(lbl);
+                            selIdx = packPaths.Count - 1;
+                        }
+                    }
+                    cmbPack.SelectedIndex = selIdx;
+                    suppressEvents = false;
+                    loadTargetsForPack(packPaths[selIdx], true);
+                };
+
+                btnFile.Click += (s, e) =>
+                {
+                    using (var ofd = new OpenFileDialog())
+                    {
+                        ofd.Filter = "Firmware (*.hex;*.elf;*.axf;*.bin)|*.hex;*.elf;*.axf;*.bin|All Files (*.*)|*.*";
+                        if (File.Exists(txtFile.Text)) ofd.InitialDirectory = Path.GetDirectoryName(txtFile.Text);
+                        if (ofd.ShowDialog() == DialogResult.OK)
+                        {
+                            txtFile.Text = ofd.FileName;
+                            saveCurrentSelection();
+                        }
+                    }
+                };
+
+                btnPack.Click += (s, e) =>
+                {
+                    using (var ofd = new OpenFileDialog())
+                    {
+                        ofd.Filter = "CMSIS Pack (*.pack)|*.pack|All Files (*.*)|*.*";
+                        if (ofd.ShowDialog() == DialogResult.OK)
+                        {
+                            string chosen = ofd.FileName;
+                            int idx = packPaths.FindIndex(p => string.Equals(p, chosen, StringComparison.OrdinalIgnoreCase));
+                            suppressEvents = true;
+                            if (idx < 0)
+                            {
+                                string lbl = Path.GetFileName(chosen);
+                                packLabels.Add(lbl);
+                                packPaths.Add(chosen);
+                                cmbPack.Items.Add(lbl);
+                                idx = packPaths.Count - 1;
+                            }
+                            cmbPack.SelectedIndex = idx;
+                            suppressEvents = false;
+                            saveCurrentSelection();
+                            loadTargetsForPack(chosen, false);
+                        }
+                    }
+                };
+
+                cmbPack.SelectedIndexChanged += (s, e) =>
+                {
+                    if (suppressEvents) return;
+                    string pk = getSelectedPackPath();
+                    saveCurrentSelection();
+                    loadTargetsForPack(pk, false);
+                };
+
+                cmbTarget.SelectedIndexChanged += (s, e) => saveCurrentSelection();
+                cmbTarget.TextChanged += (s, e) => saveCurrentSelection();
+                txtFile.TextChanged += (s, e) => saveCurrentSelection();
+                form.FormClosing += (s, e) => saveCurrentSelection();
+
+                btnKeilDir.Click += (s, e) =>
+                {
+                    PromptSetKeilRoot();
+                    populatePacks();
+                };
+
                 Action<string> appendLog = (line) =>
                 {
                     if (form.IsDisposed || !form.IsHandleCreated) return;
@@ -1710,24 +2029,19 @@ namespace C3DAPLinkTray
 
                 btnFlash.Click += (s, e) =>
                 {
-                    string fw = txtFile.Text.Trim().Trim('"');
-                    string tgt = cmbTarget.Text.Trim();
-                    string pk = txtPack.Text.Trim().Trim('"');
+                    saveCurrentSelection();
+                    string fw = _pyocdFile;
+                    string tgt = string.IsNullOrWhiteSpace(_pyocdTarget) ? "cortex_m" : _pyocdTarget;
+                    string pk = _pyocdPack;
                     if (!File.Exists(fw))
                     {
                         MessageBox.Show("Firmware file not found:\n" + fw, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
-                    if (string.IsNullOrWhiteSpace(tgt)) tgt = "cortex_m";
-
-                    _pyocdFile = fw;
-                    _pyocdTarget = tgt;
-                    _pyocdPack = pk;
-                    SaveConfig();
 
                     btnFlash.Enabled = false;
                     logBox.Clear();
-                    appendLog("Pausing Keil proxy and starting pyOCD flash...");
+                    appendLog(string.Format("Starting pyOCD flash: target={0} | ip={1}", tgt, _deviceIp));
 
                     bool wasGdb = _gdbModeActive;
                     Task.Run(() =>
@@ -1738,7 +2052,7 @@ namespace C3DAPLinkTray
                         {
                             string args = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}",
                                 pyScript, fw, _deviceIp, tgt);
-                            if (!string.IsNullOrWhiteSpace(pk) && File.Exists(pk))
+                            if (!string.IsNullOrWhiteSpace(pk) && (File.Exists(pk) || Directory.Exists(pk)))
                             {
                                 args += string.Format(" --pack \"{0}\"", pk);
                             }
@@ -1770,7 +2084,7 @@ namespace C3DAPLinkTray
                         finally
                         {
                             if (wasGdb)
-                                _uiInvoker.BeginInvoke(new Action(() => ToggleGdbMode(true)));
+                                _uiInvoker.BeginInvoke(new Action(() => SwitchWorkMode("pyocd", false)));
                             else
                                 ResumeKeilProxy();
                             try
@@ -1783,15 +2097,19 @@ namespace C3DAPLinkTray
                     });
                 };
 
+                form.Shown += (s, e) => populatePacks();
+
                 form.Controls.Add(lblFile);
                 form.Controls.Add(txtFile);
                 form.Controls.Add(btnFile);
+                form.Controls.Add(lblPack);
+                form.Controls.Add(cmbPack);
+                form.Controls.Add(btnPack);
                 form.Controls.Add(lblTarget);
                 form.Controls.Add(cmbTarget);
-                form.Controls.Add(lblPack);
-                form.Controls.Add(txtPack);
-                form.Controls.Add(btnPack);
+                form.Controls.Add(lblPackInfo);
                 form.Controls.Add(logBox);
+                form.Controls.Add(btnKeilDir);
                 form.Controls.Add(btnFlash);
                 form.ShowDialog();
             }
