@@ -39,15 +39,23 @@ static const uint8_t k_capability_response[] = {
     EL_VENDOR_STATUS_OK, 0x00, 0x03, 0x00, 0xFF, 0x80
 };
 
-// Cortex-M 调试核心寄存器
+// Cortex-M 调试核心寄存器与 Cortex-M7 Cache 维护寄存器
 #define DHCSR_ADDR      0xE000EDF0U
 #define DCRSR_ADDR      0xE000EDF4U
 #define DCRDR_ADDR      0xE000EDF8U
+#define CPUID_ADDR      0xE000ED00U
+#define SCB_CCR_ADDR    0xE000ED14U
+#define SCB_CCSIDR_ADDR 0xE000ED80U
+#define SCB_CSSELR_ADDR 0xE000ED84U
+#define SCB_ICIALLU_ADDR 0xE000EF50U
+#define SCB_DCCISW_ADDR 0xE000EF74U
 #define DBGKEY          0xA05F0000U
 #define C_DEBUGEN       (1U << 0)
 #define C_HALT          (1U << 1)
 #define S_REGRDY        (1U << 16)
 #define S_HALT          (1U << 17)
+#define SCB_CCR_DC_MSK  (1U << 16)
+#define SCB_CCR_IC_MSK  (1U << 17)
 
 // SWD DP / MEM-AP 请求码
 #define REQ_DP_ABORT_W  0x00
@@ -58,8 +66,9 @@ static const uint8_t k_capability_response[] = {
 #define REQ_AP_DRW_W    0x0D
 #define REQ_AP_DRW_R    0x0F
 
-// MEM-AP CSW 配置：32-bit 自增 / 8-bit 自增
+// MEM-AP CSW 配置：32-bit 自增 / 32-bit 不自增 / 8-bit 自增
 #define CSW_32BIT_INC   0x23000052U
+#define CSW_32BIT_NOINC 0x23000042U
 #define CSW_8BIT_INC    0x23000050U
 
 typedef struct __attribute__((packed)) {
@@ -442,6 +451,58 @@ fail:
     return make_resp(resp, EL_VENDOR_STATUS_FAILED, EL_FLASHOS_PROGRAM_PAGE);
 }
 
+/**
+ * @brief 退出 FlashOS 前刷新 Cortex-M7 (如 STM32H7) 的 D-Cache / I-Cache
+ *        防止 Keil Verify 阶段读到擦除前/后残留在缓存里的旧 0xFF
+ */
+static void cortex_m7_flush_caches(void)
+{
+    uint32_t cpuid = 0;
+    if (!target_read_u32(CPUID_ADDR, &cpuid)) return;
+    if (((cpuid >> 4) & 0xFFFU) != 0xC27U) {
+        return; // 非 Cortex-M7，无需处理
+    }
+
+    uint32_t ccr = 0;
+    if (!target_read_u32(SCB_CCR_ADDR, &ccr)) return;
+
+    if (ccr & SCB_CCR_DC_MSK) {
+        if (target_write_u32(SCB_CSSELR_ADDR, 0)) {
+            uint32_t ccsidr = 0;
+            if (target_read_u32(SCB_CCSIDR_ADDR, &ccsidr)) {
+                uint32_t sets = (ccsidr >> 13) & 0x7FFFU;
+                uint32_t ways = (ccsidr >> 3) & 0x3FFU;
+                if (sets <= 511U && ways <= 3U) {
+                    if (ap_ensure_bank0_csw(CSW_32BIT_NOINC)) {
+                        uint32_t tar = SCB_DCCISW_ADDR;
+                        if (swd_xfer_ok(REQ_AP_TAR_W, &tar)) {
+                            for (uint32_t s = 0; s <= sets; s++) {
+                                for (uint32_t w = 0; w <= ways; w++) {
+                                    uint32_t val = (w << 30) | (s << 5);
+                                    if (!swd_xfer_ok(REQ_AP_DRW_W, &val)) {
+                                        goto done_dcache;
+                                    }
+                                }
+                            }
+                            swd_xfer_ok(REQ_DP_RDBUFF_R, NULL);
+                        }
+                    }
+done_dcache:
+                    ap_ensure_bank0_csw(CSW_32BIT_INC);
+                    ESP_LOGI(TAG, "Cortex-M7 D-Cache 已自动刷新 (sets=%lu, ways=%lu)",
+                             (unsigned long)(sets + 1U), (unsigned long)(ways + 1U));
+                }
+            }
+        }
+    } else {
+        ESP_LOGI(TAG, "检测到 Cortex-M7 (CCR=0x%08lX, D-Cache 未开启)", (unsigned long)ccr);
+    }
+
+    if (ccr & SCB_CCR_IC_MSK) {
+        target_write_u32(SCB_ICIALLU_ADDR, 0);
+    }
+}
+
 void el_vendor_reset(void)
 {
     memset(&s_ctx, 0, sizeof(s_ctx));
@@ -505,6 +566,7 @@ uint32_t el_vendor_execute(const uint8_t *request, uint8_t *response)
         if (!s_ctx.is_in_scope || plen != 0) {
             ret = make_resp(resp_body, EL_VENDOR_STATUS_FAILED, type);
         } else {
+            cortex_m7_flush_caches();
             ret = make_resp(resp_body, EL_VENDOR_STATUS_OK, type);
             el_vendor_reset();
             ESP_LOGI(TAG, "<<< 退出 FlashOS 无线高速烧录模式 >>>");
