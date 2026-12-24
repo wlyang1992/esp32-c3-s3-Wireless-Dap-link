@@ -579,6 +579,7 @@ namespace C3DAPLinkTray
         private string _pyocdTarget = "stm32h743xx";
         private string _pyocdFile = "";
         private string _pyocdPack = "";
+        private string _pyocdBaseAddr = "0x08000000";
         private volatile bool _isConnected = false;
         private volatile bool _running = true;
         private volatile bool _forceReconnect = false;
@@ -805,6 +806,8 @@ namespace C3DAPLinkTray
                         _pyocdFile = line.Substring(11).Trim();
                     else if (line.StartsWith("pyocd_pack="))
                         _pyocdPack = line.Substring(11).Trim();
+                    else if (line.StartsWith("pyocd_base="))
+                        _pyocdBaseAddr = line.Substring(11).Trim();
                     else if (!line.Contains("="))
                         _deviceIp = line; // backward compatible with legacy single-line IP config
                 }
@@ -817,8 +820,8 @@ namespace C3DAPLinkTray
             try
             {
                 File.WriteAllText(_configPath, string.Format(
-                    "ip={0}\nlang={1}\nvendor={2}\nmode={3}\nkeil_dir={4}\npyocd_target={5}\npyocd_file={6}\npyocd_pack={7}\n",
-                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack));
+                    "ip={0}\nlang={1}\nvendor={2}\nmode={3}\nkeil_dir={4}\npyocd_target={5}\npyocd_file={6}\npyocd_pack={7}\npyocd_base={8}\n",
+                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack, _pyocdBaseAddr));
             }
             catch { }
         }
@@ -1825,7 +1828,7 @@ namespace C3DAPLinkTray
             {
                 form.Text = I18n.T("pyocd_flash").TrimEnd('.');
                 form.Width = 590;
-                form.Height = 420;
+                form.Height = 452;
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
@@ -1843,9 +1846,17 @@ namespace C3DAPLinkTray
                 var cmbTarget = new ComboBox { Left = 135, Top = 74, Width = 260, DropDownStyle = ComboBoxStyle.DropDown };
                 var lblPackInfo = new Label { Left = 402, Top = 77, Width = 165, ForeColor = Color.Gray, Text = "" };
 
+                var lblBase = new Label { Left = 16, Top = 108, Width = 115, Text = "Base Addr (.bin):" };
+                var txtBase = new TextBox
+                {
+                    Left = 135, Top = 105, Width = 150,
+                    Text = string.IsNullOrWhiteSpace(_pyocdBaseAddr) ? "0x08000000" : _pyocdBaseAddr
+                };
+                var lblBaseHint = new Label { Left = 294, Top = 108, Width = 270, ForeColor = Color.Gray, Text = "" };
+
                 var logBox = new TextBox
                 {
-                    Left = 16, Top = 110, Width = 546, Height = 185,
+                    Left = 16, Top = 140, Width = 546, Height = 185,
                     Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
                     Font = new Font("Consolas", 9f),
                     BackColor = Color.FromArgb(15, 23, 42),
@@ -1854,18 +1865,18 @@ namespace C3DAPLinkTray
 
                 var progressBar = new ProgressBar
                 {
-                    Left = 16, Top = 303, Width = 492, Height = 20,
+                    Left = 16, Top = 333, Width = 492, Height = 20,
                     Minimum = 0, Maximum = 100, Value = 0
                 };
                 var lblPct = new Label
                 {
-                    Left = 514, Top = 305, Width = 48, Height = 18,
+                    Left = 514, Top = 335, Width = 48, Height = 18,
                     TextAlign = ContentAlignment.MiddleRight,
                     Text = "0%"
                 };
 
-                var btnKeilDir = new Button { Left = 16, Top = 335, Width = 225, Height = 30, Text = I18n.T("keil_dir").TrimEnd('.') };
-                var btnFlash = new Button { Left = 432, Top = 335, Width = 130, Height = 30, Text = I18n.T("apply") };
+                var btnKeilDir = new Button { Left = 16, Top = 365, Width = 225, Height = 30, Text = I18n.T("keil_dir").TrimEnd('.') };
+                var btnFlash = new Button { Left = 432, Top = 365, Width = 130, Height = 30, Text = I18n.T("apply") };
 
                 var packLabels = new List<string>();
                 var packPaths = new List<string>();
@@ -1881,6 +1892,15 @@ namespace C3DAPLinkTray
                     return txt;
                 };
 
+                Action updateBaseAddrState = () =>
+                {
+                    bool isBin = txtFile.Text.Trim().Trim('"').EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
+                    txtBase.Enabled = isBin;
+                    lblBaseHint.Text = isBin
+                        ? "Required for .bin (e.g. 0x08020000 for App)"
+                        : "Auto from .hex / .elf (only used for .bin)";
+                };
+
                 Action saveCurrentSelection = () =>
                 {
                     if (suppressEvents) return;
@@ -1888,6 +1908,8 @@ namespace C3DAPLinkTray
                     _pyocdPack = getSelectedPackPath();
                     if (!string.IsNullOrWhiteSpace(cmbTarget.Text))
                         _pyocdTarget = cmbTarget.Text.Trim();
+                    if (!string.IsNullOrWhiteSpace(txtBase.Text))
+                        _pyocdBaseAddr = txtBase.Text.Trim();
                     SaveConfig();
                 };
 
@@ -2041,7 +2063,8 @@ namespace C3DAPLinkTray
 
                 cmbTarget.SelectedIndexChanged += (s, e) => saveCurrentSelection();
                 cmbTarget.TextChanged += (s, e) => saveCurrentSelection();
-                txtFile.TextChanged += (s, e) => saveCurrentSelection();
+                txtFile.TextChanged += (s, e) => { updateBaseAddrState(); saveCurrentSelection(); };
+                txtBase.TextChanged += (s, e) => saveCurrentSelection();
                 form.FormClosing += (s, e) => saveCurrentSelection();
 
                 btnKeilDir.Click += (s, e) =>
@@ -2102,10 +2125,29 @@ namespace C3DAPLinkTray
                         return;
                     }
 
+                    bool isBin = fw.EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
+                    string baseAddrArg = "";
+                    if (isBin)
+                    {
+                        string ba = txtBase.Text.Trim();
+                        uint parsedAddr = 0;
+                        bool validAddr = false;
+                        if (ba.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                            validAddr = uint.TryParse(ba.Substring(2), System.Globalization.NumberStyles.HexNumber, null, out parsedAddr);
+                        else
+                            validAddr = uint.TryParse(ba, out parsedAddr);
+                        if (!validAddr)
+                        {
+                            MessageBox.Show("Invalid .bin start address: " + ba + "\nExample: 0x08020000", form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        baseAddrArg = string.Format(" --base-address 0x{0:X8}", parsedAddr);
+                    }
+
                     btnFlash.Enabled = false;
                     setProgress(0);
                     logBox.Clear();
-                    appendLog(string.Format("Starting pyOCD flash: target={0} | ip={1}", tgt, _deviceIp));
+                    appendLog(string.Format("Starting pyOCD flash: target={0} | ip={1}{2}", tgt, _deviceIp, isBin ? (" | base=" + txtBase.Text.Trim()) : ""));
 
                     bool wasGdb = _gdbModeActive;
                     Task.Run(() =>
@@ -2114,8 +2156,8 @@ namespace C3DAPLinkTray
                         PauseKeilProxy();
                         try
                         {
-                            string args = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}",
-                                pyScript, fw, _deviceIp, tgt);
+                            string args = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}{4}",
+                                pyScript, fw, _deviceIp, tgt, baseAddrArg);
                             if (!string.IsNullOrWhiteSpace(pk) && (File.Exists(pk) || Directory.Exists(pk)))
                             {
                                 args += string.Format(" --pack \"{0}\"", pk);
@@ -2164,7 +2206,7 @@ namespace C3DAPLinkTray
                     });
                 };
 
-                form.Shown += (s, e) => populatePacks();
+                form.Shown += (s, e) => { updateBaseAddrState(); populatePacks(); };
 
                 form.Controls.Add(lblFile);
                 form.Controls.Add(txtFile);
@@ -2175,6 +2217,9 @@ namespace C3DAPLinkTray
                 form.Controls.Add(lblTarget);
                 form.Controls.Add(cmbTarget);
                 form.Controls.Add(lblPackInfo);
+                form.Controls.Add(lblBase);
+                form.Controls.Add(txtBase);
+                form.Controls.Add(lblBaseHint);
                 form.Controls.Add(logBox);
                 form.Controls.Add(progressBar);
                 form.Controls.Add(lblPct);
