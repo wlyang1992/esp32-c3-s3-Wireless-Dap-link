@@ -19,9 +19,11 @@ namespace C3DAPLinkTray
         private readonly TrayApp _app;
 
         // Header / Status
+        private Border _statusBadge;
         private Ellipse _statusDot;
         private TextBlock _lblHeaderStatus;
         private TextBlock _lblHeaderIp;
+        private TextBlock _lblConnFeedback;
 
         // Sidebar buttons
         private Button _navDashboard;
@@ -496,6 +498,27 @@ namespace C3DAPLinkTray
             {
                 SyncFromAppState();
                 PopulatePacksAsync();
+                Task.Run(() =>
+                {
+                    string info;
+                    bool ok = _app.ProbeDeviceOnline(_app.DeviceIp, out info);
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (ok)
+                        {
+                            string modeTag = (_app.WorkMode == "pyocd") ? "Online (pyOCD :3333)" : "Connected (Keil)";
+                            SetBadgeVisual(2, modeTag, _app.DeviceIp);
+                            _lblConnFeedback.Foreground = Hex("#34D399");
+                            _lblConnFeedback.Text = "✓ Online: " + _app.DeviceIp + "  |  " + info;
+                        }
+                        else
+                        {
+                            SetBadgeVisual(0, "Offline", _app.DeviceIp);
+                            _lblConnFeedback.Foreground = Hex("#F87171");
+                            _lblConnFeedback.Text = "✕ Offline: " + _app.DeviceIp;
+                        }
+                    }));
+                });
             };
         }
 
@@ -534,14 +557,29 @@ namespace C3DAPLinkTray
             titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var titleLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
-            _statusDot = new Ellipse { Width = 10, Height = 10, Fill = Hex("#EF4444"), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
             var lblTitle = new TextBlock { Text = "ESP32-C3 Wireless DAPLink", Foreground = Hex("#F8FAFC"), FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            _lblHeaderStatus = new TextBlock { Text = "", Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(12, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            _lblHeaderIp = new TextBlock { Text = "", Foreground = Hex("#60A5FA"), FontSize = 12, FontWeight = FontWeights.Medium, Margin = new Thickness(10, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            titleLeft.Children.Add(_statusDot);
+
+            _statusBadge = new Border
+            {
+                Background = Hex("#7F1D1D"),
+                BorderBrush = Hex("#EF4444"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(10, 3, 10, 3),
+                Margin = new Thickness(14, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var badgeStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _statusDot = new Ellipse { Width = 8, Height = 8, Fill = Hex("#FCA5A5"), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            _lblHeaderStatus = new TextBlock { Text = "Connecting...", Foreground = Hex("#FCA5A5"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            _lblHeaderIp = new TextBlock { Text = "", Foreground = Hex("#E2E8F0"), FontSize = 11.5, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            badgeStack.Children.Add(_statusDot);
+            badgeStack.Children.Add(_lblHeaderStatus);
+            badgeStack.Children.Add(_lblHeaderIp);
+            _statusBadge.Child = badgeStack;
+
             titleLeft.Children.Add(lblTitle);
-            titleLeft.Children.Add(_lblHeaderStatus);
-            titleLeft.Children.Add(_lblHeaderIp);
+            titleLeft.Children.Add(_statusBadge);
             titleGrid.Children.Add(titleLeft);
 
             var titleBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
@@ -667,7 +705,7 @@ namespace C3DAPLinkTray
                     var d = _app.Devices[idx];
                     _txtDashName.Text = d.Name;
                     _txtDashIp.Text = d.Ip;
-                    _app.SetDeviceIp(d.Ip);
+                    ConnectAndProbeDevice(d.Name, d.Ip);
                 }
             };
             var btnDelDev = new Button { Content = "✕", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(6, 0, 0, 0), ToolTip = "Delete selected device" };
@@ -693,14 +731,24 @@ namespace C3DAPLinkTray
                 string ip = _txtDashIp.Text.Trim();
                 if (!string.IsNullOrWhiteSpace(ip))
                 {
-                    _app.AddOrUpdateDevice(_txtDashName.Text.Trim(), ip, "");
-                    _app.SetDeviceIp(ip);
+                    string alias = _txtDashName.Text.Trim();
+                    _app.AddOrUpdateDevice(alias, ip, "");
+                    ConnectAndProbeDevice(alias, ip);
                 }
             };
             ipRow.Children.Add(_txtDashName);
             ipRow.Children.Add(_txtDashIp);
             ipRow.Children.Add(btnSaveIp);
             connStack.Children.Add(ipRow);
+
+            _lblConnFeedback = new TextBlock
+            {
+                Text = "",
+                Foreground = Hex("#94A3B8"),
+                FontSize = 11.5,
+                Margin = new Thickness(68, 0, 0, 8)
+            };
+            connStack.Children.Add(_lblConnFeedback);
 
             var modeRow = new StackPanel { Orientation = Orientation.Horizontal };
             modeRow.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 }, "lbl_mode"));
@@ -776,7 +824,8 @@ namespace C3DAPLinkTray
                     var d = _scannedDevices[idx];
                     string alias = "C3-" + d[1];
                     _app.AddOrUpdateDevice(alias, d[0], d[1]);
-                    _app.SetDeviceIp(d[0]);
+                    _lblScanStatus.Text = string.Format("Connecting to {0} ({1})...", alias, d[0]);
+                    ConnectAndProbeDevice(alias, d[0]);
                 }
             };
             btnScan.Click += (s, e) =>
@@ -1203,15 +1252,73 @@ namespace C3DAPLinkTray
             };
         }
 
-        public void UpdateHeaderStatus(bool connected, string text, string ip)
+        private void SetBadgeVisual(int state, string text, string ip)
         {
+            // state: 0 = offline (red), 1 = connecting (amber), 2 = online (green)
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                _statusDot.Fill = connected ? Hex("#10B981") : Hex("#EF4444");
+                if (state == 2)
+                {
+                    _statusBadge.Background = Hex("#064E3B");
+                    _statusBadge.BorderBrush = Hex("#10B981");
+                    _statusDot.Fill = Hex("#34D399");
+                    _lblHeaderStatus.Foreground = Hex("#34D399");
+                }
+                else if (state == 1)
+                {
+                    _statusBadge.Background = Hex("#78350F");
+                    _statusBadge.BorderBrush = Hex("#F59E0B");
+                    _statusDot.Fill = Hex("#FBBF24");
+                    _lblHeaderStatus.Foreground = Hex("#FBBF24");
+                }
+                else
+                {
+                    _statusBadge.Background = Hex("#7F1D1D");
+                    _statusBadge.BorderBrush = Hex("#EF4444");
+                    _statusDot.Fill = Hex("#FCA5A5");
+                    _lblHeaderStatus.Foreground = Hex("#FCA5A5");
+                }
                 _lblHeaderStatus.Text = text;
-                _lblHeaderIp.Text = string.IsNullOrEmpty(ip) ? "" : ("[" + ip + "]");
+                _lblHeaderIp.Text = string.IsNullOrEmpty(ip) ? "" : ("| " + ip);
                 UpdateModeButtons();
             }));
+        }
+
+        private void ConnectAndProbeDevice(string alias, string ip)
+        {
+            string label = string.IsNullOrWhiteSpace(alias) ? ip : (alias + " (" + ip + ")");
+            SetBadgeVisual(1, "Connecting...", ip);
+            _lblConnFeedback.Foreground = Hex("#FBBF24");
+            _lblConnFeedback.Text = "◌ Connecting to " + label + "...";
+            _app.SetDeviceIp(ip);
+
+            Task.Run(() =>
+            {
+                string info;
+                bool ok = _app.ProbeDeviceOnline(ip, out info);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (ok)
+                    {
+                        string modeTag = (_app.WorkMode == "pyocd") ? "Online (pyOCD :3333)" : "Connected (Keil)";
+                        SetBadgeVisual(2, modeTag, ip);
+                        _lblConnFeedback.Foreground = Hex("#34D399");
+                        _lblConnFeedback.Text = "✓ Connected: " + label + "  |  " + info;
+                        _lblScanStatus.Text = "✓ Connected to " + label;
+                    }
+                    else
+                    {
+                        SetBadgeVisual(0, "Offline", ip);
+                        _lblConnFeedback.Foreground = Hex("#F87171");
+                        _lblConnFeedback.Text = "✕ Unreachable: " + label + " (" + info + ")";
+                    }
+                }));
+            });
+        }
+
+        public void UpdateHeaderStatus(bool connected, string text, string ip)
+        {
+            SetBadgeVisual(connected ? 2 : 0, text, ip);
         }
 
         public void RefreshDeviceList()

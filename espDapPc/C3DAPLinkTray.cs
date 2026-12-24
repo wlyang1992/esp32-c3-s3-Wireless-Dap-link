@@ -702,6 +702,32 @@ namespace C3DAPLinkTray
             _mainWin.Activate();
         }
 
+        internal bool ProbeDeviceOnline(string ip, out string info)
+        {
+            info = "";
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/status", ip));
+                req.Method = "GET";
+                req.Timeout = 1500;
+                req.ReadWriteTimeout = 1500;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string json = sr.ReadToEnd();
+                    int swd = ParseJsonInt(json, "swd_hz", 0);
+                    int b1 = ParseJsonInt(json, "baud1", 0);
+                    info = string.Format("SWD {0:0.#} MHz | UART1 {1}", swd / 1000000.0, b1);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                info = ex.Message;
+                return false;
+            }
+        }
+
         internal void SetDeviceIp(string newIp)
         {
             if (string.IsNullOrWhiteSpace(newIp)) return;
