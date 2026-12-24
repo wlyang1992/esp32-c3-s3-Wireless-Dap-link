@@ -749,7 +749,7 @@ namespace C3DAPLinkTray
             {
                 if (needsTargetBus)
                 {
-                    if (wasGdb) StopGdbProcess();
+                    StopGdbProcess();
                     PauseKeilProxy();
                 }
                 try
@@ -804,6 +804,7 @@ namespace C3DAPLinkTray
             var unusedHandle = _uiInvoker.Handle;
 
             _configPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.txt");
+            StopGdbProcess();
             LoadConfig();
             if (string.IsNullOrWhiteSpace(_keilRootDir))
             {
@@ -1853,16 +1854,55 @@ namespace C3DAPLinkTray
 
         private void StopGdbProcess()
         {
+            bool killedAny = false;
             try
             {
                 if (_gdbProc != null)
                 {
-                    if (!_gdbProc.HasExited) _gdbProc.Kill();
+                    if (!_gdbProc.HasExited)
+                    {
+                        _gdbProc.Kill();
+                        _gdbProc.WaitForExit(500);
+                        killedAny = true;
+                    }
                     _gdbProc.Dispose();
                     _gdbProc = null;
                 }
             }
             catch { }
+
+            string pidFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "pyocd_gdb.pid");
+            try
+            {
+                if (File.Exists(pidFile))
+                {
+                    int pid;
+                    if (int.TryParse(File.ReadAllText(pidFile).Trim(), out pid) && pid > 0)
+                    {
+                        try
+                        {
+                            using (var p = Process.GetProcessById(pid))
+                            {
+                                if (p != null && !p.HasExited &&
+                                    p.ProcessName.IndexOf("python", StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    p.Kill();
+                                    p.WaitForExit(500);
+                                    killedAny = true;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                    File.Delete(pidFile);
+                }
+            }
+            catch { }
+
+            if (killedAny)
+            {
+                Thread.Sleep(250);
+            }
         }
 
         internal void SwitchWorkMode(string mode, bool showTip)
@@ -1911,6 +1951,12 @@ namespace C3DAPLinkTray
                             WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
                         };
                         _gdbProc = Process.Start(psi);
+                        try
+                        {
+                            if (_gdbProc != null)
+                                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "pyocd_gdb.pid"), _gdbProc.Id.ToString());
+                        }
+                        catch { }
                         if (showTip)
                             ShowBalloon("pyOCD Mode", "Flash ready & GDB Server :3333 (" + targetName + ")");
                     }

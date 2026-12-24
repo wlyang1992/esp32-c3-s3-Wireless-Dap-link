@@ -13,6 +13,7 @@ dependencies.lock
 
 # PC Tool runtime & archives
 espDapPc/config.txt
+espDapPc/pyocd_gdb.pid
 *.rar
 *.zip
 *.log
