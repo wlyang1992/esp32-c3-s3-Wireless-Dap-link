@@ -597,6 +597,7 @@ namespace C3DAPLinkTray
         private volatile bool _vendorFastMode = true;
         private volatile bool _proxyPaused = false;
         private volatile bool _gdbModeActive = false;
+        private volatile bool _gdbServerEnabled = false;
         private volatile bool _pyocdBusy = false;
         private volatile bool _deviceOnline = false;
         private string _workMode = "keil";
@@ -623,6 +624,7 @@ namespace C3DAPLinkTray
         internal bool IsExiting { get { return _isExiting; } }
         internal string DeviceIp { get { return _deviceIp; } }
         internal string WorkMode { get { return _workMode; } }
+        internal bool GdbServerEnabled { get { return _gdbServerEnabled; } }
         internal string KeilRootDir { get { return _keilRootDir; } }
         internal bool VendorFastMode { get { return _vendorFastMode; } }
         internal string PyocdTarget { get { return _pyocdTarget; } }
@@ -906,10 +908,15 @@ namespace C3DAPLinkTray
                     _pyocdBusy = false;
                     if (needsTargetBus)
                     {
-                        if (wasGdb)
-                            _uiInvoker.BeginInvoke(new Action(() => SwitchWorkMode("pyocd", false)));
+                        if (_workMode == "pyocd")
+                        {
+                            if (_gdbServerEnabled)
+                                _uiInvoker.BeginInvoke(new Action(() => SwitchWorkMode("pyocd", false)));
+                        }
                         else
+                        {
                             ResumeKeilProxy();
+                        }
                     }
                     if (onDone != null) onDone();
                 }
@@ -2161,6 +2168,23 @@ namespace C3DAPLinkTray
             }
         }
 
+        internal void SetGdbServerEnabled(bool enable)
+        {
+            _gdbServerEnabled = enable;
+            if (_workMode == "pyocd")
+            {
+                SwitchWorkMode("pyocd", false);
+            }
+            else if (enable)
+            {
+                SwitchWorkMode("pyocd", false);
+            }
+            else
+            {
+                Task.Run(() => StopGdbProcess());
+            }
+        }
+
         internal void SwitchWorkMode(string mode, bool showTip)
         {
             string pyScript = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
@@ -2173,7 +2197,7 @@ namespace C3DAPLinkTray
                     return;
                 }
                 _workMode = "pyocd";
-                _gdbModeActive = true;
+                _gdbModeActive = _gdbServerEnabled;
                 _proxyPaused = true;
                 _modeKeilItem.Checked = false;
                 _modePyocdItem.Checked = true;
@@ -2184,13 +2208,20 @@ namespace C3DAPLinkTray
                 string ipCopy = _deviceIp;
                 string packCopy = _pyocdPack;
                 string elfCopy = _pyocdFile;
-                UpdateUiState(true, "gdb_running", targetName);
+                bool startGdb = _gdbServerEnabled;
+                UpdateUiState(true, startGdb ? "gdb_running" : "connected", startGdb ? targetName : "pyOCD Idle");
 
                 Task.Run(() =>
                 {
                     PauseKeilProxy();
                     StopGdbProcess();
                     if (!_running || _workMode != "pyocd") return;
+                    if (!startGdb)
+                    {
+                        if (showTip)
+                            ShowBalloon("pyOCD Mode", "Flash ready (GDB Server OFF - zero idle polling)");
+                        return;
+                    }
                     try
                     {
                         string args = string.Format("-u \"{0}\" gdb --ip {1} -t {2} --port 3333",

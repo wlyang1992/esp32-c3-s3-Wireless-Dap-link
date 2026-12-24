@@ -44,6 +44,7 @@ namespace C3DAPLinkTray
         private bool _suppressDevEvents = false;
         private Button _btnModeKeil;
         private Button _btnModePyocd;
+        private Button _btnToggleGdb;
         private ComboBox _cmbBaud1;
         private ComboBox _cmbBaud2;
         private ListBox _lstLanDevices;
@@ -764,13 +765,16 @@ namespace C3DAPLinkTray
             connStack.Children.Add(_lblConnFeedback);
 
             var modeRow = new StackPanel { Orientation = Orientation.Horizontal };
-            modeRow.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 }, "lbl_mode"));
-            _btnModeKeil = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Width = 215 }, "mode_keil");
+            modeRow.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 68 }, "lbl_mode"));
+            _btnModeKeil = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Width = 185 }, "mode_keil");
             _btnModeKeil.Click += (s, e) => { _app.SwitchWorkMode("keil", true); UpdateModeButtons(); };
-            _btnModePyocd = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Width = 245, Margin = new Thickness(10, 0, 0, 0) }, "mode_pyocd");
+            _btnModePyocd = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Width = 205, Margin = new Thickness(8, 0, 0, 0) }, "mode_pyocd");
             _btnModePyocd.Click += (s, e) => { _app.SwitchWorkMode("pyocd", true); UpdateModeButtons(); };
+            _btnToggleGdb = new Button { Content = "GDB :3333 [OFF]", Style = (Style)Resources["SecondaryBtn"], Width = 132, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Manually start/stop background pyOCD GDB server (:3333) for VS Code debugging" };
+            _btnToggleGdb.Click += (s, e) => { _app.SetGdbServerEnabled(!_app.GdbServerEnabled); UpdateModeButtons(); };
             modeRow.Children.Add(_btnModeKeil);
             modeRow.Children.Add(_btnModePyocd);
+            modeRow.Children.Add(_btnToggleGdb);
             connStack.Children.Add(modeRow);
             cardConn.Child = connStack;
             stack.Children.Add(cardConn);
@@ -1397,8 +1401,14 @@ namespace C3DAPLinkTray
         private void UpdateModeButtons()
         {
             bool isPyocd = (_app.WorkMode == "pyocd");
+            bool gdbOn = _app.GdbServerEnabled;
             _btnModeKeil.Style = (Style)Resources[isPyocd ? "SecondaryBtn" : "PrimaryBtn"];
             _btnModePyocd.Style = (Style)Resources[isPyocd ? "PrimaryBtn" : "SecondaryBtn"];
+            if (_btnToggleGdb != null)
+            {
+                _btnToggleGdb.Style = (Style)Resources[gdbOn ? "SuccessBtn" : "SecondaryBtn"];
+                _btnToggleGdb.Content = gdbOn ? "GDB :3333 [ON]" : "GDB :3333 [OFF]";
+            }
         }
 
         private void SwitchFlashTab(bool showRead)
