@@ -719,6 +719,7 @@ namespace C3DAPLinkTray
                     string json = sr.ReadToEnd();
                     int swd = ParseJsonInt(json, "swd_hz", 0);
                     int b1 = ParseJsonInt(json, "baud1", 0);
+                    if (b1 == 0) b1 = ParseJsonInt(json, "baud", 0);
                     info = string.Format("SWD {0:0.#} MHz | UART1 {1}", swd / 1000000.0, b1);
                     return true;
                 }

@@ -473,8 +473,8 @@ namespace C3DAPLinkTray
             _app = app;
 
             Title = "ESP32-C3 Wireless DAPLink";
-            Width = 860;
-            Height = 580;
+            Width = 880;
+            Height = 640;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
