@@ -247,10 +247,10 @@ static void elaphure_server_task(void *arg)
             continue;
         }
 
-        // 关闭 Nagle 算法 + 开启 KeepAlive 防止 Wi-Fi 闪断或电脑休眠留下僵尸连接
+        // 关闭 Nagle 算法 + 快速 KeepAlive（闲时约 6 秒检测对端断电/休眠，防止留下僵尸连接）
         int nodelay = 1;
         setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
-        int keepalive = 1, keepidle = 5, keepintvl = 2, keepcnt = 3;
+        int keepalive = 1, keepidle = 3, keepintvl = 1, keepcnt = 3;
         setsockopt(sock, SOL_SOCKET, SO_KEEPALIVE, &keepalive, sizeof(keepalive));
         setsockopt(sock, IPPROTO_TCP, TCP_KEEPIDLE, &keepidle, sizeof(keepidle));
         setsockopt(sock, IPPROTO_TCP, TCP_KEEPINTVL, &keepintvl, sizeof(keepintvl));

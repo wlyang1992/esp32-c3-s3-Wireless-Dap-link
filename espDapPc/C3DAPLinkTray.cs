@@ -597,6 +597,8 @@ namespace C3DAPLinkTray
         private volatile bool _vendorFastMode = true;
         private volatile bool _proxyPaused = false;
         private volatile bool _gdbModeActive = false;
+        private volatile bool _pyocdBusy = false;
+        private volatile bool _deviceOnline = false;
         private string _workMode = "keil";
         private string _keilRootDir = "";
         private Process _gdbProc = null;
@@ -858,6 +860,7 @@ namespace C3DAPLinkTray
         internal void RunPyocdTask(string pyArgs, string doneBanner, bool needsTargetBus, Action<string> onLog, Action onDone)
         {
             bool wasGdb = _gdbModeActive;
+            _pyocdBusy = true;
             Task.Run(() =>
             {
                 if (needsTargetBus)
@@ -899,6 +902,7 @@ namespace C3DAPLinkTray
                 }
                 finally
                 {
+                    _pyocdBusy = false;
                     if (needsTargetBus)
                     {
                         if (wasGdb)
@@ -961,6 +965,9 @@ namespace C3DAPLinkTray
             _proxyPaused = (_workMode == "pyocd");
             var guardThread = new Thread(ReconnectLoop) { IsBackground = true };
             guardThread.Start();
+
+            var hbThread = new Thread(HeartbeatLoop) { IsBackground = true };
+            hbThread.Start();
 
             if (_workMode == "pyocd")
             {
@@ -1228,6 +1235,106 @@ namespace C3DAPLinkTray
         {
             _proxyPaused = false;
             _forceReconnect = true;
+        }
+
+        private static bool UdpHeartbeatPing(string ip)
+        {
+            if (string.IsNullOrWhiteSpace(ip)) return false;
+            try
+            {
+                IPAddress addr;
+                if (!IPAddress.TryParse(ip.Trim(), out addr)) return false;
+                using (var udp = new UdpClient())
+                {
+                    udp.Client.ReceiveTimeout = 900;
+                    byte[] req = Encoding.ASCII.GetBytes("C3DAP_DISCOVER");
+                    var ep = new IPEndPoint(addr, 3241);
+                    udp.Send(req, req.Length, ep);
+                    var remote = new IPEndPoint(IPAddress.Any, 0);
+                    byte[] resp = udp.Receive(ref remote);
+                    string text = Encoding.ASCII.GetString(resp);
+                    return text.StartsWith("C3DAP_HERE|");
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void HeartbeatLoop()
+        {
+            int missCount = 0;
+            bool initialized = false;
+            string trackedIp = "";
+
+            while (_running)
+            {
+                for (int i = 0; i < 30 && _running; i++)
+                {
+                    Thread.Sleep(100);
+                }
+                if (!_running) break;
+                if (_pyocdBusy) continue;
+
+                string curIp = _deviceIp;
+                if (!string.Equals(curIp, trackedIp, StringComparison.OrdinalIgnoreCase))
+                {
+                    trackedIp = curIp;
+                    missCount = 0;
+                    initialized = false;
+                }
+
+                bool alive = UdpHeartbeatPing(curIp);
+                if (alive)
+                {
+                    missCount = 0;
+                    if (!_deviceOnline || !initialized)
+                    {
+                        bool wasOffline = initialized && !_deviceOnline;
+                        _deviceOnline = true;
+                        initialized = true;
+                        if (_workMode == "pyocd")
+                        {
+                            if (wasOffline || _gdbProc == null || _gdbProc.HasExited)
+                            {
+                                _uiInvoker.BeginInvoke(new Action(() => SwitchWorkMode("pyocd", false)));
+                            }
+                            else
+                            {
+                                string tgt = string.IsNullOrWhiteSpace(_pyocdTarget) ? "stm32h743xx" : _pyocdTarget;
+                                UpdateUiState(true, "gdb_running", tgt);
+                            }
+                        }
+                        else if (wasOffline)
+                        {
+                            TriggerReconnect();
+                        }
+                    }
+                }
+                else
+                {
+                    missCount++;
+                    if (missCount >= 2 && (_deviceOnline || !initialized))
+                    {
+                        _deviceOnline = false;
+                        initialized = true;
+                        if (_workMode == "pyocd")
+                        {
+                            StopGdbProcess();
+                            UpdateUiState(false, "waiting", curIp);
+                        }
+                        else
+                        {
+                            if (_isConnected)
+                            {
+                                TriggerReconnect();
+                            }
+                            UpdateUiState(false, "waiting", curIp);
+                        }
+                    }
+                }
+            }
         }
 
         private void ReconnectLoop()
