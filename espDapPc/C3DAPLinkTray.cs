@@ -1927,6 +1927,7 @@ namespace C3DAPLinkTray
                 string targetName = string.IsNullOrWhiteSpace(_pyocdTarget) ? "stm32h743xx" : _pyocdTarget;
                 string ipCopy = _deviceIp;
                 string packCopy = _pyocdPack;
+                string elfCopy = _pyocdFile;
                 UpdateUiState(true, "gdb_running", targetName);
 
                 Task.Run(() =>
@@ -1941,6 +1942,11 @@ namespace C3DAPLinkTray
                         if (!string.IsNullOrWhiteSpace(packCopy) && (File.Exists(packCopy) || Directory.Exists(packCopy)))
                         {
                             args += string.Format(" --pack \"{0}\"", packCopy);
+                        }
+                        if (!string.IsNullOrWhiteSpace(elfCopy) && File.Exists(elfCopy) &&
+                            (elfCopy.EndsWith(".elf", StringComparison.OrdinalIgnoreCase) || elfCopy.EndsWith(".axf", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            args += string.Format(" --elf \"{0}\"", elfCopy);
                         }
                         var psi = new ProcessStartInfo
                         {

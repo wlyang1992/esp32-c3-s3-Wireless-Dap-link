@@ -93,7 +93,7 @@ class ElaphureTCPInterface(Interface):
         return self._packet_size
 
     def set_packet_count(self, count):
-        self._packet_count = 1  # Keep 1 in-flight over TCP for clean framing
+        self._packet_count = max(1, min(int(count), 4))
 
     def get_packet_count(self):
         return self._packet_count
@@ -243,8 +243,14 @@ def open_session(args) -> Session:
     options = {
         "frequency": args.freq,
         "connect_mode": args.connect,
-        "cmsis_dap.limit_packets": True,
+        "cmsis_dap.limit_packets": False,
+        "cache.enable_memory": True,
+        "cache.enable_register": True,
+        "cache.read_code_from_elf": True,
     }
+    if getattr(args, "cmd", "") == "gdb":
+        options["persist"] = True
+        options["gdbserver_port"] = getattr(args, "port", 3333)
     if args.pack:
         options["pack"] = args.pack
     return Session(probe, target_override=args.target, options=options)
@@ -276,6 +282,7 @@ def main():
     p_gdb = sub.add_parser("gdb", help="Start GDB server for VS Code / arm-none-eabi-gdb")
     add_common(p_gdb)
     p_gdb.add_argument("--port", type=int, default=3333, help="GDB server TCP port (default: 3333)")
+    p_gdb.add_argument("--elf", default="", help="Optional .elf/.axf path for instant local code-cache reads")
 
     p_read = sub.add_parser("read", help="Read target Flash and export as .bin or .hex")
     add_common(p_read)
@@ -466,7 +473,10 @@ def main():
             return
 
         if args.cmd == "gdb":
-            print(f"[C3-pyOCD] Starting GDB server on localhost:{args.port} (Ctrl+C to stop)...")
+            if getattr(args, "elf", "") and os.path.exists(args.elf):
+                target.elf = args.elf
+                print(f"[C3-pyOCD] Attached ELF code cache: {args.elf}", flush=True)
+            print(f"[C3-pyOCD] Starting persistent GDB server on localhost:{args.port} (Ctrl+C to stop)...", flush=True)
             gdb = GDBServer(session, core=0)
             gdb.start()
             try:
