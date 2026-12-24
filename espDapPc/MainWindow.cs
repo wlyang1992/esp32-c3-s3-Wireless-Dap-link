@@ -83,6 +83,170 @@ namespace C3DAPLinkTray
         private TextBlock _lblDriverStatus;
         private bool _suppressSettingEvents = true;
 
+        private readonly List<Action> _langUpdaters = new List<Action>();
+
+        private static readonly Dictionary<string, Dictionary<string, string>> UiDict =
+            new Dictionary<string, Dictionary<string, string>>
+        {
+            { "en", new Dictionary<string, string> {
+                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Read" }, { "nav_pins", "🔌  GPIO Pins" }, { "nav_set", "⚙  Settings" },
+                { "sec_dev", "Device & Work Mode" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "Connect" }, { "btn_reset", "nRESET Target" }, { "btn_web", "Web Console" },
+                { "lbl_mode", "Work Mode:" }, { "mode_keil", "Keil Mode (elaphureLink)" }, { "mode_pyocd", "pyOCD Mode (Flash / GDB :3333)" },
+                { "sec_uart", "Dual High-Speed Wireless UART (Up to 2.5 Mbps)" }, { "btn_apply", "Apply" },
+                { "sec_lan", "LAN ESP32-C3 Devices" }, { "btn_scan", "Scan LAN (UDP 3241)" }, { "lan_hint", "Click Scan to discover ESP32-C3 devices on your network." },
+                { "lbl_pack", "Keil / CMSIS Pack:" }, { "btn_browse", "Browse..." }, { "lbl_mcu", "Target MCU:" },
+                { "tab_flash", "Flash Firmware (.hex/.elf/.bin)" }, { "tab_read", "Read Flash / Backup & Clone" },
+                { "lbl_fw", "Firmware File:" }, { "lbl_base", "Base Addr (.bin):" }, { "btn_flash", "Start Flash" },
+                { "lbl_raddr", "Start Addr:" }, { "lbl_rsize", "Size:" }, { "lbl_rfile", "Export File:" }, { "btn_saveas", "Save As..." },
+                { "btn_read", "Read Flash" }, { "btn_conv", "Export .bin / .hex" }, { "btn_clone", "Flash Dump to Target" },
+                { "sec_pins", "Live ESP32-C3 SuperMini GPIO Remapping (NVS Persistent)" }, { "pin_hint", "Click Reload to fetch active pins from ESP32-C3." },
+                { "btn_reload", "Reload from C3" }, { "btn_savepins", "Save & Reboot C3" },
+                { "sec_gen", "General & Performance" }, { "lbl_lang", "UI Language:" },
+                { "chk_auto", "Start silently in system tray with Windows" }, { "chk_vendor", "Enable FlashOS Fast Mode (0x88 Vendor Acceleration for Keil)" },
+                { "sec_keil", "Keil MDK Integration (Inherit Packs & Patched Driver)" }, { "lbl_kdir", "Keil Root Dir:" },
+                { "btn_savek", "Save & Rescan Packs" }, { "btn_instdrv", "Install / Update Patched Keil Driver" },
+                { "drv_hint", "Includes zero-dependency patched elaphureLink.dll (no Autodetect/HW Reset popups)." }
+            } },
+            { "zh", new Dictionary<string, string> {
+                { "nav_dash", "⚡  仪表盘" }, { "nav_flash", "🚀  烧录与读取" }, { "nav_pins", "🔌  硬件管脚" }, { "nav_set", "⚙  设置与驱动" },
+                { "sec_dev", "设备连接与工作模式" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "连接" }, { "btn_reset", "硬件复位 (nRESET)" }, { "btn_web", "网页控制台" },
+                { "lbl_mode", "工作模式:" }, { "mode_keil", "Keil 烧录模式 (elaphureLink)" }, { "mode_pyocd", "pyOCD 烧录 / GDB 调试 (:3333)" },
+                { "sec_uart", "双路高速无线串口（最高 2.5 Mbps）" }, { "btn_apply", "应用" },
+                { "sec_lan", "局域网 ESP32-C3 设备" }, { "btn_scan", "扫描局域网 (UDP 3241)" }, { "lan_hint", "点击扫描发现同一局域网内的 ESP32-C3 设备（双击连接）。" },
+                { "lbl_pack", "Keil / CMSIS 芯片包:" }, { "btn_browse", "浏览..." }, { "lbl_mcu", "目标芯片 (MCU):" },
+                { "tab_flash", "烧录固件 (.hex/.elf/.bin)" }, { "tab_read", "读取 Flash / 备份与克隆" },
+                { "lbl_fw", "固件文件:" }, { "lbl_base", "起始地址 (.bin):" }, { "btn_flash", "开始烧录" },
+                { "lbl_raddr", "起始地址:" }, { "lbl_rsize", "长度:" }, { "lbl_rfile", "导出文件:" }, { "btn_saveas", "另存为..." },
+                { "btn_read", "读取 Flash" }, { "btn_conv", "转存 .bin / .hex" }, { "btn_clone", "烧录此备份到目标板" },
+                { "sec_pins", "ESP32-C3 SuperMini 硬件管脚动态重映射（NVS 掉电保存）" }, { "pin_hint", "点击重新读取从 C3 获取当前生效的管脚配置。" },
+                { "btn_reload", "从 C3 读取" }, { "btn_savepins", "保存并重启 C3" },
+                { "sec_gen", "常规与性能设置" }, { "lbl_lang", "界面语言:" },
+                { "chk_auto", "随 Windows 开机自动在托盘静默运行" }, { "chk_vendor", "开启 FlashOS 无线高速烧录加速 (Keil 0x88 协议)" },
+                { "sec_keil", "Keil MDK 集成（自动继承芯片包 & 一键安装修复驱动）" }, { "lbl_kdir", "Keil 根目录:" },
+                { "btn_savek", "保存并扫描芯片包" }, { "btn_instdrv", "一键安装 / 更新修复版 Keil 驱动" },
+                { "drv_hint", "内置零依赖静态编译修复版 elaphureLink.dll（彻底移除 Autodetect / 复位弹窗）。" }
+            } },
+            { "ru", new Dictionary<string, string> {
+                { "nav_dash", "⚡  Панель" }, { "nav_flash", "🚀  Прошивка и чтение" }, { "nav_pins", "🔌  Пины GPIO" }, { "nav_set", "⚙  Настройки" },
+                { "sec_dev", "Устройство и режим работы" }, { "lbl_ip", "IP ESP32-C3:" }, { "btn_conn", "Подключить" }, { "btn_reset", "Сброс nRESET" }, { "btn_web", "Веб-консоль" },
+                { "lbl_mode", "Режим:" }, { "mode_keil", "Режим Keil (elaphureLink)" }, { "mode_pyocd", "Режим pyOCD (Flash / GDB :3333)" },
+                { "sec_uart", "Два скоростных UART по Wi-Fi (до 2.5 Mbps)" }, { "btn_apply", "Применить" },
+                { "sec_lan", "Устройства ESP32-C3 в сети" }, { "btn_scan", "Поиск (UDP 3241)" }, { "lan_hint", "Нажмите Поиск для обнаружения устройств в локальной сети." },
+                { "lbl_pack", "Пакет Keil / CMSIS:" }, { "btn_browse", "Обзор..." }, { "lbl_mcu", "Целевой MCU:" },
+                { "tab_flash", "Прошить (.hex/.elf/.bin)" }, { "tab_read", "Чтение Flash / Клон" },
+                { "lbl_fw", "Файл прошивки:" }, { "lbl_base", "Адрес (.bin):" }, { "btn_flash", "Прошить" },
+                { "lbl_raddr", "Адрес:" }, { "lbl_rsize", "Размер:" }, { "lbl_rfile", "Файл:" }, { "btn_saveas", "Сохранить..." },
+                { "btn_read", "Считать Flash" }, { "btn_conv", "Конверт .bin/.hex" }, { "btn_clone", "Прошить дамп на плату" },
+                { "sec_pins", "Настройка пинов GPIO ESP32-C3 (NVS)" }, { "pin_hint", "Нажмите Считать для загрузки пинов с ESP32-C3." },
+                { "btn_reload", "Считать с C3" }, { "btn_savepins", "Сохранить и перезагрузить" },
+                { "sec_gen", "Общие настройки" }, { "lbl_lang", "Язык интерфейса:" },
+                { "chk_auto", "Запускать с Windows в трее" }, { "chk_vendor", "Ускорение FlashOS (0x88 для Keil)" },
+                { "sec_keil", "Интеграция Keil MDK (пакеты и драйвер)" }, { "lbl_kdir", "Папка Keil:" },
+                { "btn_savek", "Сохранить и сканировать" }, { "btn_instdrv", "Установить драйвер Keil" },
+                { "drv_hint", "Включён исправленный elaphureLink.dll без всплывающих окон Todo." }
+            } },
+            { "ja", new Dictionary<string, string> {
+                { "nav_dash", "⚡  ダッシュボード" }, { "nav_flash", "🚀  書込・読出" }, { "nav_pins", "🔌  GPIO ピン" }, { "nav_set", "⚙  設定" },
+                { "sec_dev", "デバイス接続・動作モード" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "接続" }, { "btn_reset", "ターゲットリセット" }, { "btn_web", "Web コンソール" },
+                { "lbl_mode", "動作モード:" }, { "mode_keil", "Keil モード (elaphureLink)" }, { "mode_pyocd", "pyOCD モード (書込 / GDB :3333)" },
+                { "sec_uart", "デュアル高速ワイヤレス UART (最大 2.5 Mbps)" }, { "btn_apply", "適用" },
+                { "sec_lan", "LAN 内 ESP32-C3 デバイス" }, { "btn_scan", "LAN スキャン (UDP 3241)" }, { "lan_hint", "スキャンをクリックして同一 LAN 内のデバイスを検索します。" },
+                { "lbl_pack", "Keil / CMSIS Pack:" }, { "btn_browse", "参照..." }, { "lbl_mcu", "ターゲット MCU:" },
+                { "tab_flash", "ファームウェア書込 (.hex/.elf/.bin)" }, { "tab_read", "Flash 読出 / バックアップ・複製" },
+                { "lbl_fw", "ファイル:" }, { "lbl_base", "開始アドレス (.bin):" }, { "btn_flash", "書込開始" },
+                { "lbl_raddr", "開始アドレス:" }, { "lbl_rsize", "サイズ:" }, { "lbl_rfile", "保存先:" }, { "btn_saveas", "保存先..." },
+                { "btn_read", "Flash 読出" }, { "btn_conv", ".bin / .hex 変換" }, { "btn_clone", "別ボードへ複製書込" },
+                { "sec_pins", "ESP32-C3 GPIO ピン再割当 (NVS 保存)" }, { "pin_hint", "再読込を押して現在のピン設定を取得します。" },
+                { "btn_reload", "C3 から読込" }, { "btn_savepins", "保存して C3 再起動" },
+                { "sec_gen", "一般・パフォーマンス設定" }, { "lbl_lang", "表示言語:" },
+                { "chk_auto", "Windows 起動時にトレイで自動実行" }, { "chk_vendor", "FlashOS 高速モード (Keil 0x88)" },
+                { "sec_keil", "Keil MDK 連携 (Pack 継承・ドライバ導入)" }, { "lbl_kdir", "Keil ルート:" },
+                { "btn_savek", "保存して Pack 再読込" }, { "btn_instdrv", "修正版 Keil ドライバを導入" },
+                { "drv_hint", "ポップアップ修正済み elaphureLink.dll を同梱しています。" }
+            } },
+            { "de", new Dictionary<string, string> {
+                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Lesen" }, { "nav_pins", "🔌  GPIO-Pins" }, { "nav_set", "⚙  Einstellungen" },
+                { "sec_dev", "Gerät & Arbeitsmodus" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "Verbinden" }, { "btn_reset", "Ziel zurücksetzen" }, { "btn_web", "Webkonsole" },
+                { "lbl_mode", "Modus:" }, { "mode_keil", "Keil-Modus (elaphureLink)" }, { "mode_pyocd", "pyOCD-Modus (Flash / GDB :3333)" },
+                { "sec_uart", "Dual High-Speed Wireless UART (bis 2,5 Mbps)" }, { "btn_apply", "Anwenden" },
+                { "sec_lan", "LAN ESP32-C3 Geräte" }, { "btn_scan", "LAN scannen (UDP 3241)" }, { "lan_hint", "Scannen klicken, um ESP32-C3 Geräte im LAN zu finden." },
+                { "lbl_pack", "Keil / CMSIS Pack:" }, { "btn_browse", "Durchsuchen..." }, { "lbl_mcu", "Ziel-MCU:" },
+                { "tab_flash", "Firmware flashen (.hex/.elf/.bin)" }, { "tab_read", "Flash lesen / Klonen" },
+                { "lbl_fw", "Firmware-Datei:" }, { "lbl_base", "Basisadresse (.bin):" }, { "btn_flash", "Flashen" },
+                { "lbl_raddr", "Startadresse:" }, { "lbl_rsize", "Größe:" }, { "lbl_rfile", "Exportdatei:" }, { "btn_saveas", "Speichern..." },
+                { "btn_read", "Flash lesen" }, { "btn_conv", ".bin / .hex Export" }, { "btn_clone", "Dump auf Ziel flashen" },
+                { "sec_pins", "ESP32-C3 GPIO-Belegung (NVS)" }, { "pin_hint", "Neu laden klicken, um aktive Pins vom C3 zu lesen." },
+                { "btn_reload", "Von C3 laden" }, { "btn_savepins", "Speichern & Neustart" },
+                { "sec_gen", "Allgemein & Leistung" }, { "lbl_lang", "Sprache:" },
+                { "chk_auto", "Mit Windows im Infobereich starten" }, { "chk_vendor", "FlashOS Schnellmodus (0x88 für Keil)" },
+                { "sec_keil", "Keil MDK Integration (Packs & Treiber)" }, { "lbl_kdir", "Keil-Ordner:" },
+                { "btn_savek", "Speichern & Scannen" }, { "btn_instdrv", "Keil-Treiber installieren" },
+                { "drv_hint", "Enthält gepatchte elaphureLink.dll ohne Todo-Popups." }
+            } },
+            { "es", new Dictionary<string, string> {
+                { "nav_dash", "⚡  Panel" }, { "nav_flash", "🚀  Flashear y Leer" }, { "nav_pins", "🔌  Pines GPIO" }, { "nav_set", "⚙  Ajustes" },
+                { "sec_dev", "Dispositivo y Modo" }, { "lbl_ip", "IP ESP32-C3:" }, { "btn_conn", "Conectar" }, { "btn_reset", "Reiniciar nRESET" }, { "btn_web", "Consola Web" },
+                { "lbl_mode", "Modo:" }, { "mode_keil", "Modo Keil (elaphureLink)" }, { "mode_pyocd", "Modo pyOCD (Flash / GDB :3333)" },
+                { "sec_uart", "UART inalámbrico dual (hasta 2.5 Mbps)" }, { "btn_apply", "Aplicar" },
+                { "sec_lan", "Dispositivos ESP32-C3 en LAN" }, { "btn_scan", "Buscar LAN (UDP 3241)" }, { "lan_hint", "Pulse Buscar para encontrar dispositivos ESP32-C3 en su red." },
+                { "lbl_pack", "Keil / CMSIS Pack:" }, { "btn_browse", "Examinar..." }, { "lbl_mcu", "MCU Objetivo:" },
+                { "tab_flash", "Flashear Firmware (.hex/.elf/.bin)" }, { "tab_read", "Leer Flash / Clonar" },
+                { "lbl_fw", "Archivo:" }, { "lbl_base", "Dir. Base (.bin):" }, { "btn_flash", "Flashear" },
+                { "lbl_raddr", "Dir. Inicio:" }, { "lbl_rsize", "Tamaño:" }, { "lbl_rfile", "Archivo:" }, { "btn_saveas", "Guardar..." },
+                { "btn_read", "Leer Flash" }, { "btn_conv", "Exportar .bin/.hex" }, { "btn_clone", "Flashear copia al destino" },
+                { "sec_pins", "Remapeo GPIO ESP32-C3 (NVS)" }, { "pin_hint", "Pulse Recargar para leer los pines actuales del C3." },
+                { "btn_reload", "Leer del C3" }, { "btn_savepins", "Guardar y reiniciar" },
+                { "sec_gen", "General y Rendimiento" }, { "lbl_lang", "Idioma:" },
+                { "chk_auto", "Iniciar con Windows en la bandeja" }, { "chk_vendor", "Modo rápido FlashOS (0x88 para Keil)" },
+                { "sec_keil", "Integración Keil MDK (Packs y Driver)" }, { "lbl_kdir", "Carpeta Keil:" },
+                { "btn_savek", "Guardar y escanear" }, { "btn_instdrv", "Instalar controlador Keil" },
+                { "drv_hint", "Incluye elaphureLink.dll parcheado sin ventanas Todo." }
+            } }
+        };
+
+        private static string UT(string key)
+        {
+            Dictionary<string, string> tbl;
+            if (!UiDict.TryGetValue(I18n.CurrentLang, out tbl)) tbl = UiDict["en"];
+            string v;
+            if (tbl.TryGetValue(key, out v)) return v;
+            return UiDict["en"].TryGetValue(key, out v) ? v : key;
+        }
+
+        private TextBlock BindT(TextBlock tb, string key)
+        {
+            tb.Text = UT(key);
+            _langUpdaters.Add(() => tb.Text = UT(key));
+            return tb;
+        }
+
+        private Button BindB(Button btn, string key)
+        {
+            btn.Content = UT(key);
+            _langUpdaters.Add(() => btn.Content = UT(key));
+            return btn;
+        }
+
+        private CheckBox BindC(CheckBox chk, string key)
+        {
+            chk.Content = UT(key);
+            _langUpdaters.Add(() => chk.Content = UT(key));
+            return chk;
+        }
+
+        public void ApplyLanguage()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                foreach (var act in _langUpdaters) act();
+                _suppressSettingEvents = true;
+                string[] codes = { "en", "zh", "ru", "ja", "de", "es" };
+                int li = Array.IndexOf(codes, I18n.CurrentLang);
+                if (li >= 0) _cmbLang.SelectedIndex = li;
+                _suppressSettingEvents = false;
+            }));
+        }
+
         private const string DarkThemeXaml = @"
 <ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
                     xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
@@ -378,10 +542,10 @@ namespace C3DAPLinkTray
                 Padding = new Thickness(0, 12, 0, 12)
             };
             var sideStack = new StackPanel();
-            _navDashboard = MakeNavBtn("⚡  Dashboard", () => ShowPage(0));
-            _navFlash = MakeNavBtn("🚀  Flash & Read", () => ShowPage(1));
-            _navPins = MakeNavBtn("🔌  GPIO Pins", () => { ShowPage(2); LoadPinsFromDeviceAsync(); });
-            _navSettings = MakeNavBtn("⚙  Settings", () => ShowPage(3));
+            _navDashboard = BindB(MakeNavBtn("", () => ShowPage(0)), "nav_dash");
+            _navFlash = BindB(MakeNavBtn("", () => ShowPage(1)), "nav_flash");
+            _navPins = BindB(MakeNavBtn("", () => { ShowPage(2); LoadPinsFromDeviceAsync(); }), "nav_pins");
+            _navSettings = BindB(MakeNavBtn("", () => ShowPage(3)), "nav_set");
             sideStack.Children.Add(_navDashboard);
             sideStack.Children.Add(_navFlash);
             sideStack.Children.Add(_navPins);
@@ -461,16 +625,16 @@ namespace C3DAPLinkTray
             // Card 1: Connection & Mode
             var cardConn = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
             var connStack = new StackPanel();
-            connStack.Children.Add(MakeSectionTitle("Device & Work Mode"));
+            connStack.Children.Add(BindT(MakeSectionTitle(""), "sec_dev"));
 
             var ipRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 10) };
-            ipRow.Children.Add(new TextBlock { Text = "ESP32-C3 IP:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 });
+            ipRow.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 }, "lbl_ip"));
             _txtDashIp = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 175 };
-            var btnSaveIp = new Button { Content = "Connect", Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(8, 0, 0, 0) };
+            var btnSaveIp = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_conn");
             btnSaveIp.Click += (s, e) => _app.SetDeviceIp(_txtDashIp.Text.Trim());
-            var btnReset = new Button { Content = "nRESET Target", Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) };
+            var btnReset = BindB(new Button { Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_reset");
             btnReset.Click += (s, e) => _app.ResetTarget();
-            var btnWeb = new Button { Content = "Web Console", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) };
+            var btnWeb = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_web");
             btnWeb.Click += (s, e) => _app.OpenWebConsole();
             ipRow.Children.Add(_txtDashIp);
             ipRow.Children.Add(btnSaveIp);
@@ -479,10 +643,10 @@ namespace C3DAPLinkTray
             connStack.Children.Add(ipRow);
 
             var modeRow = new StackPanel { Orientation = Orientation.Horizontal };
-            modeRow.Children.Add(new TextBlock { Text = "Work Mode:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 });
-            _btnModeKeil = new Button { Content = "Keil Mode (elaphureLink)", Style = (Style)Resources["SecondaryBtn"], Width = 205 };
+            modeRow.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 }, "lbl_mode"));
+            _btnModeKeil = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Width = 215 }, "mode_keil");
             _btnModeKeil.Click += (s, e) => { _app.SwitchWorkMode("keil", true); UpdateModeButtons(); };
-            _btnModePyocd = new Button { Content = "pyOCD Mode (Flash / GDB :3333)", Style = (Style)Resources["SecondaryBtn"], Width = 235, Margin = new Thickness(10, 0, 0, 0) };
+            _btnModePyocd = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Width = 245, Margin = new Thickness(10, 0, 0, 0) }, "mode_pyocd");
             _btnModePyocd.Click += (s, e) => { _app.SwitchWorkMode("pyocd", true); UpdateModeButtons(); };
             modeRow.Children.Add(_btnModeKeil);
             modeRow.Children.Add(_btnModePyocd);
@@ -493,7 +657,7 @@ namespace C3DAPLinkTray
             // Card 2: Dual UART Baudrate
             var cardUart = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
             var uartStack = new StackPanel();
-            uartStack.Children.Add(MakeSectionTitle("Dual High-Speed Wireless UART (Up to 2.5 Mbps)"));
+            uartStack.Children.Add(BindT(MakeSectionTitle(""), "sec_uart"));
             int[] bauds = { 9600, 19200, 38400, 57600, 115200, 230400, 460800, 500000, 921600, 1000000, 1500000, 2000000, 2500000 };
 
             var u1Row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8) };
@@ -501,7 +665,7 @@ namespace C3DAPLinkTray
             _cmbBaud1 = new ComboBox { Width = 140, IsEditable = true };
             foreach (int b in bauds) _cmbBaud1.Items.Add(b.ToString());
             _cmbBaud1.Text = "921600";
-            var btnB1 = new Button { Content = "Apply", Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) };
+            var btnB1 = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_apply");
             btnB1.Click += (s, e) => { int v; if (int.TryParse(_cmbBaud1.Text.Trim(), out v)) _app.SetBaudrate(1, v); };
             u1Row.Children.Add(_cmbBaud1);
             u1Row.Children.Add(btnB1);
@@ -512,7 +676,7 @@ namespace C3DAPLinkTray
             _cmbBaud2 = new ComboBox { Width = 140, IsEditable = true };
             foreach (int b in bauds) _cmbBaud2.Items.Add(b.ToString());
             _cmbBaud2.Text = "921600";
-            var btnB2 = new Button { Content = "Apply", Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) };
+            var btnB2 = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_apply");
             btnB2.Click += (s, e) => { int v; if (int.TryParse(_cmbBaud2.Text.Trim(), out v)) _app.SetBaudrate(2, v); };
             u2Row.Children.Add(_cmbBaud2);
             u2Row.Children.Add(btnB2);
@@ -525,13 +689,13 @@ namespace C3DAPLinkTray
             var cardLan = new Border { Style = (Style)Resources["CardStyle"] };
             var lanStack = new StackPanel();
             var lanHdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var btnScan = new Button { Content = "Scan LAN (UDP 3241)", Style = (Style)Resources["SecondaryBtn"] };
+            var btnScan = BindB(new Button { Style = (Style)Resources["SecondaryBtn"] }, "btn_scan");
             DockPanel.SetDock(btnScan, Dock.Right);
             lanHdr.Children.Add(btnScan);
-            lanHdr.Children.Add(MakeSectionTitle("LAN ESP32-C3 Devices"));
+            lanHdr.Children.Add(BindT(MakeSectionTitle(""), "sec_lan"));
             lanStack.Children.Add(lanHdr);
 
-            _lblScanStatus = new TextBlock { Text = "Click Scan to discover ESP32-C3 devices on your network.", Foreground = Hex("#94A3B8"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6) };
+            _lblScanStatus = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6) }, "lan_hint");
             lanStack.Children.Add(_lblScanStatus);
 
             _lstLanDevices = new ListBox
@@ -603,10 +767,10 @@ namespace C3DAPLinkTray
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            r1.Children.Add(new TextBlock { Text = "Keil / CMSIS Pack:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            r1.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center }, "lbl_pack"));
             _cmbPack = new ComboBox { IsEditable = true, Margin = new Thickness(0, 0, 8, 0) };
             Grid.SetColumn(_cmbPack, 1);
-            var btnBrowsePack = new Button { Content = "Browse...", Style = (Style)Resources["SecondaryBtn"] };
+            var btnBrowsePack = BindB(new Button { Style = (Style)Resources["SecondaryBtn"] }, "btn_browse");
             Grid.SetColumn(btnBrowsePack, 2);
             r1.Children.Add(_cmbPack);
             r1.Children.Add(btnBrowsePack);
@@ -616,7 +780,7 @@ namespace C3DAPLinkTray
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            r2.Children.Add(new TextBlock { Text = "Target MCU:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            r2.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center }, "lbl_mcu"));
             _cmbTarget = new ComboBox { IsEditable = true };
             Grid.SetColumn(_cmbTarget, 1);
             _lblPackInfo = new TextBlock { Foreground = Hex("#60A5FA"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), FontSize = 12 };
@@ -631,8 +795,8 @@ namespace C3DAPLinkTray
             var midStack = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             Grid.SetRow(midStack, 1);
             var tabBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-            _btnTabFlash = new Button { Content = "Flash Firmware (.hex/.elf/.bin)", Style = (Style)Resources["PrimaryBtn"] };
-            _btnTabRead = new Button { Content = "Read Flash / Backup & Clone", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) };
+            _btnTabFlash = BindB(new Button { Style = (Style)Resources["PrimaryBtn"] }, "tab_flash");
+            _btnTabRead = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "tab_read");
             _btnTabFlash.Click += (s, e) => SwitchFlashTab(false);
             _btnTabRead.Click += (s, e) => SwitchFlashTab(true);
             tabBar.Children.Add(_btnTabFlash);
@@ -646,10 +810,10 @@ namespace C3DAPLinkTray
             fRow1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
             fRow1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             fRow1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            fRow1.Children.Add(new TextBlock { Text = "Firmware File:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            fRow1.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center }, "lbl_fw"));
             _txtFwFile = new TextBox { Style = (Style)Resources["DarkTextBox"], Margin = new Thickness(0, 0, 8, 0) };
             Grid.SetColumn(_txtFwFile, 1);
-            var btnBrowseFw = new Button { Content = "Browse...", Style = (Style)Resources["SecondaryBtn"] };
+            var btnBrowseFw = BindB(new Button { Style = (Style)Resources["SecondaryBtn"] }, "btn_browse");
             Grid.SetColumn(btnBrowseFw, 2);
             fRow1.Children.Add(_txtFwFile);
             fRow1.Children.Add(btnBrowseFw);
@@ -660,12 +824,12 @@ namespace C3DAPLinkTray
             fRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(145) });
             fRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             fRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            fRow2.Children.Add(new TextBlock { Text = "Base Addr (.bin):", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            fRow2.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center }, "lbl_base"));
             _txtBaseAddr = new TextBox { Style = (Style)Resources["DarkTextBox"] };
             Grid.SetColumn(_txtBaseAddr, 1);
             _lblBaseHint = new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), FontSize = 11.5 };
             Grid.SetColumn(_lblBaseHint, 2);
-            _btnDoFlash = new Button { Content = "Start Flash", Style = (Style)Resources["SuccessBtn"], Width = 120 };
+            _btnDoFlash = BindB(new Button { Style = (Style)Resources["SuccessBtn"], Width = 120 }, "btn_flash");
             Grid.SetColumn(_btnDoFlash, 3);
             fRow2.Children.Add(_txtBaseAddr);
             fRow2.Children.Add(_lblBaseHint);
@@ -678,10 +842,10 @@ namespace C3DAPLinkTray
             _panelRead = new Border { Style = (Style)Resources["CardStyle"], Visibility = Visibility.Collapsed };
             var rdStack = new StackPanel();
             var rdRow1 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-            rdRow1.Children.Add(new TextBlock { Text = "Start Addr:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 80 });
+            rdRow1.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 80 }, "lbl_raddr"));
             _txtReadAddr = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 130 };
             rdRow1.Children.Add(_txtReadAddr);
-            rdRow1.Children.Add(new TextBlock { Text = "Size:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 8, 0) });
+            rdRow1.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 8, 0) }, "lbl_rsize"));
             _cmbReadSize = new ComboBox { Width = 185, IsEditable = true };
             string[] sizes = { "0x10000 (64 KB)", "0x20000 (128 KB)", "0x40000 (256 KB)", "0x80000 (512 KB)", "0x100000 (1 MB)", "0x200000 (2 MB)" };
             foreach (string sz in sizes) _cmbReadSize.Items.Add(sz);
@@ -692,19 +856,19 @@ namespace C3DAPLinkTray
             rdRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
             rdRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             rdRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            rdRow2.Children.Add(new TextBlock { Text = "Export File:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            rdRow2.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center }, "lbl_rfile"));
             _txtReadFile = new TextBox { Style = (Style)Resources["DarkTextBox"], Margin = new Thickness(0, 0, 8, 0) };
             Grid.SetColumn(_txtReadFile, 1);
-            var btnBrowseRead = new Button { Content = "Save As...", Style = (Style)Resources["SecondaryBtn"] };
+            var btnBrowseRead = BindB(new Button { Style = (Style)Resources["SecondaryBtn"] }, "btn_saveas");
             Grid.SetColumn(btnBrowseRead, 2);
             rdRow2.Children.Add(_txtReadFile);
             rdRow2.Children.Add(btnBrowseRead);
             rdStack.Children.Add(rdRow2);
 
             var rdBtns = new StackPanel { Orientation = Orientation.Horizontal };
-            _btnDoRead = new Button { Content = "Read Flash", Style = (Style)Resources["PrimaryBtn"], Width = 130 };
-            _btnDoConvert = new Button { Content = "Export .bin / .hex", Style = (Style)Resources["SecondaryBtn"], Width = 150, Margin = new Thickness(10, 0, 0, 0) };
-            _btnDoClone = new Button { Content = "Flash Dump to Target", Style = (Style)Resources["SuccessBtn"], Width = 175, Margin = new Thickness(10, 0, 0, 0) };
+            _btnDoRead = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Width = 130 }, "btn_read");
+            _btnDoConvert = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Width = 150, Margin = new Thickness(10, 0, 0, 0) }, "btn_conv");
+            _btnDoClone = BindB(new Button { Style = (Style)Resources["SuccessBtn"], Width = 175, Margin = new Thickness(10, 0, 0, 0) }, "btn_clone");
             rdBtns.Children.Add(_btnDoRead);
             rdBtns.Children.Add(_btnDoConvert);
             rdBtns.Children.Add(_btnDoClone);
@@ -812,8 +976,8 @@ namespace C3DAPLinkTray
             var g = new Grid();
             var card = new Border { Style = (Style)Resources["CardStyle"], VerticalAlignment = VerticalAlignment.Top };
             var stack = new StackPanel();
-            stack.Children.Add(MakeSectionTitle("Live ESP32-C3 SuperMini GPIO Remapping (NVS Persistent)"));
-            _lblPinStatus = new TextBlock { Text = "Click Reload to fetch active pins from ESP32-C3.", Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(0, 6, 0, 12) };
+            stack.Children.Add(BindT(MakeSectionTitle(""), "sec_pins"));
+            _lblPinStatus = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(0, 6, 0, 12) }, "pin_hint");
             stack.Children.Add(_lblPinStatus);
 
             string[] labels = {
@@ -834,9 +998,9 @@ namespace C3DAPLinkTray
             }
 
             var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
-            var btnReload = new Button { Content = "Reload from C3", Style = (Style)Resources["SecondaryBtn"] };
+            var btnReload = BindB(new Button { Style = (Style)Resources["SecondaryBtn"] }, "btn_reload");
             btnReload.Click += (s, e) => LoadPinsFromDeviceAsync();
-            var btnSavePins = new Button { Content = "Save & Reboot C3", Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) };
+            var btnSavePins = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_savepins");
             btnSavePins.Click += (s, e) => SavePinsToDevice();
             btnRow.Children.Add(btnReload);
             btnRow.Children.Add(btnSavePins);
@@ -855,10 +1019,10 @@ namespace C3DAPLinkTray
 
             var cardGen = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
             var genStack = new StackPanel();
-            genStack.Children.Add(MakeSectionTitle("General & Performance"));
+            genStack.Children.Add(BindT(MakeSectionTitle(""), "sec_gen"));
 
             var langRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 10) };
-            langRow.Children.Add(new TextBlock { Text = "Tray Language:", Foreground = Hex("#E2E8F0"), Width = 140, VerticalAlignment = VerticalAlignment.Center });
+            langRow.Children.Add(BindT(new TextBlock { Foreground = Hex("#E2E8F0"), Width = 140, VerticalAlignment = VerticalAlignment.Center }, "lbl_lang"));
             _cmbLang = new ComboBox { Width = 180 };
             string[] langNames = { "English (en)", "简体中文 (zh)", "Русский (ru)", "日本語 (ja)", "Deutsch (de)", "Español (es)" };
             foreach (string ln in langNames) _cmbLang.Items.Add(ln);
@@ -872,12 +1036,12 @@ namespace C3DAPLinkTray
             langRow.Children.Add(_cmbLang);
             genStack.Children.Add(langRow);
 
-            _chkAutoStart = new CheckBox { Content = "Start silently in system tray with Windows", Foreground = Hex("#E2E8F0"), Margin = new Thickness(0, 4, 0, 8) };
+            _chkAutoStart = BindC(new CheckBox { Foreground = Hex("#E2E8F0"), Margin = new Thickness(0, 4, 0, 8) }, "chk_auto");
             _chkAutoStart.Checked += (s, e) => { if (!_suppressSettingEvents) _app.ToggleAutoStart(true); };
             _chkAutoStart.Unchecked += (s, e) => { if (!_suppressSettingEvents) _app.ToggleAutoStart(false); };
             genStack.Children.Add(_chkAutoStart);
 
-            _chkVendorFast = new CheckBox { Content = "Enable FlashOS Fast Mode (0x88 Vendor Acceleration for Keil)", Foreground = Hex("#E2E8F0"), Margin = new Thickness(0, 0, 0, 4) };
+            _chkVendorFast = BindC(new CheckBox { Foreground = Hex("#E2E8F0"), Margin = new Thickness(0, 0, 0, 4) }, "chk_vendor");
             _chkVendorFast.Checked += (s, e) => { if (!_suppressSettingEvents) _app.SetVendorFastMode(true); };
             _chkVendorFast.Unchecked += (s, e) => { if (!_suppressSettingEvents) _app.SetVendorFastMode(false); };
             genStack.Children.Add(_chkVendorFast);
@@ -887,29 +1051,29 @@ namespace C3DAPLinkTray
 
             var cardKeil = new Border { Style = (Style)Resources["CardStyle"] };
             var keilStack = new StackPanel();
-            keilStack.Children.Add(MakeSectionTitle("Keil MDK Integration (Inherit Packs & Patched Driver)"));
+            keilStack.Children.Add(BindT(MakeSectionTitle(""), "sec_keil"));
 
             var kRow = new Grid { Margin = new Thickness(0, 10, 0, 10) };
             kRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
             kRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             kRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            kRow.Children.Add(new TextBlock { Text = "Keil Root Dir:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            kRow.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center }, "lbl_kdir"));
             _txtKeilRoot = new TextBox { Style = (Style)Resources["DarkTextBox"], Margin = new Thickness(0, 0, 8, 0) };
             Grid.SetColumn(_txtKeilRoot, 1);
-            var btnBrowseKeil = new Button { Content = "Browse...", Style = (Style)Resources["SecondaryBtn"] };
+            var btnBrowseKeil = BindB(new Button { Style = (Style)Resources["SecondaryBtn"] }, "btn_browse");
             Grid.SetColumn(btnBrowseKeil, 2);
             kRow.Children.Add(_txtKeilRoot);
             kRow.Children.Add(btnBrowseKeil);
             keilStack.Children.Add(kRow);
 
             var kBtns = new StackPanel { Orientation = Orientation.Horizontal };
-            var btnSaveKeil = new Button { Content = "Save & Rescan Packs", Style = (Style)Resources["PrimaryBtn"] };
-            var btnInstallDrv = new Button { Content = "Install / Update Patched Keil Driver", Style = (Style)Resources["SuccessBtn"], Margin = new Thickness(10, 0, 0, 0) };
+            var btnSaveKeil = BindB(new Button { Style = (Style)Resources["PrimaryBtn"] }, "btn_savek");
+            var btnInstallDrv = BindB(new Button { Style = (Style)Resources["SuccessBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_instdrv");
             kBtns.Children.Add(btnSaveKeil);
             kBtns.Children.Add(btnInstallDrv);
             keilStack.Children.Add(kBtns);
 
-            _lblDriverStatus = new TextBlock { Text = "Includes zero-dependency patched elaphureLink.dll (no Autodetect/HW Reset popups).", Foreground = Hex("#94A3B8"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 0) };
+            _lblDriverStatus = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 0) }, "drv_hint");
             keilStack.Children.Add(_lblDriverStatus);
 
             btnBrowseKeil.Click += (s, e) =>

@@ -949,6 +949,7 @@ namespace C3DAPLinkTray
             I18n.CurrentLang = langCode;
             SaveConfig();
             ApplyLanguageText();
+            if (_mainWin != null) _mainWin.ApplyLanguage();
         }
 
         private void ApplyLanguageText()
