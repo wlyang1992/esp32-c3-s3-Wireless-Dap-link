@@ -591,6 +591,213 @@ namespace C3DAPLinkTray
         private string _lastStatusArg = "";
         private readonly object _proxyLock = new object();
 
+        private MainWindow _mainWin;
+        private volatile bool _isExiting = false;
+
+        internal bool IsExiting { get { return _isExiting; } }
+        internal string DeviceIp { get { return _deviceIp; } }
+        internal string WorkMode { get { return _workMode; } }
+        internal string KeilRootDir { get { return _keilRootDir; } }
+        internal bool VendorFastMode { get { return _vendorFastMode; } }
+        internal string PyocdTarget { get { return _pyocdTarget; } }
+        internal string PyocdFile { get { return _pyocdFile; } }
+        internal string PyocdPack { get { return _pyocdPack; } }
+        internal string PyocdBaseAddr { get { return _pyocdBaseAddr; } }
+        internal string PyocdReadAddr { get { return _pyocdReadAddr; } }
+        internal string PyocdReadSize { get { return _pyocdReadSize; } }
+        internal string PyocdReadFile { get { return _pyocdReadFile; } }
+        internal List<string[]> DiscoverLanDevices() { return DiscoverDevicesInLan(); }
+
+        internal void ShowDashboard(int pageIdx)
+        {
+            if (_mainWin == null)
+            {
+                _mainWin = new MainWindow(this);
+            }
+            _mainWin.SyncFromAppState();
+            _mainWin.ShowPage(pageIdx);
+            if (!_mainWin.IsVisible) _mainWin.Show();
+            if (_mainWin.WindowState == System.Windows.WindowState.Minimized)
+                _mainWin.WindowState = System.Windows.WindowState.Normal;
+            _mainWin.Activate();
+        }
+
+        internal void SetDeviceIp(string newIp)
+        {
+            if (string.IsNullOrWhiteSpace(newIp)) return;
+            _deviceIp = newIp.Trim();
+            SaveConfig();
+            if (_workMode == "pyocd")
+                SwitchWorkMode("pyocd", false);
+            else
+                TriggerReconnect();
+        }
+
+        internal void SetKeilRootDir(string dir)
+        {
+            _keilRootDir = dir ?? "";
+            SaveConfig();
+        }
+
+        internal void SetVendorFastMode(bool enable)
+        {
+            _vendorFastMode = enable;
+            _vendorFastItem.Checked = enable;
+            SaveConfig();
+            if (_workMode != "pyocd") TriggerReconnect();
+        }
+
+        internal void UpdatePyocdConfig(string file, string pack, string target, string baseAddr, string readAddr, string readSize, string readFile)
+        {
+            _pyocdFile = file ?? "";
+            _pyocdPack = pack ?? "";
+            if (!string.IsNullOrWhiteSpace(target)) _pyocdTarget = target;
+            if (!string.IsNullOrWhiteSpace(baseAddr)) _pyocdBaseAddr = baseAddr;
+            if (!string.IsNullOrWhiteSpace(readAddr)) _pyocdReadAddr = readAddr;
+            if (!string.IsNullOrWhiteSpace(readSize)) _pyocdReadSize = readSize;
+            if (!string.IsNullOrWhiteSpace(readFile)) _pyocdReadFile = readFile;
+            SaveConfig();
+        }
+
+        internal bool SavePinsToDevice(int[] chosen, out string err)
+        {
+            err = null;
+            try
+            {
+                string body = string.Format(
+                    "{{\"u1_tx\":{0},\"u1_rx\":{1},\"nrst\":{2},\"swclk\":{3},\"swdio\":{4},\"u2_tx\":{5},\"u2_rx\":{6}}}",
+                    chosen[0], chosen[1], chosen[2], chosen[3], chosen[4], chosen[5], chosen[6]);
+                byte[] bytes = Encoding.UTF8.GetBytes(body);
+                var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/pins", _deviceIp));
+                req.Method = "POST";
+                req.ContentType = "application/json";
+                req.Timeout = 3000;
+                using (var s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    if (resp.StatusCode == HttpStatusCode.OK)
+                    {
+                        TriggerReconnect();
+                        return true;
+                    }
+                    err = "HTTP " + (int)resp.StatusCode;
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                err = ex.Message;
+                return false;
+            }
+        }
+
+        internal void InstallKeilDriverTo(string keilDir)
+        {
+            string driverDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "driver");
+            string helperExe = Path.Combine(driverDir, "DriverInstallHelper.exe");
+            if (!File.Exists(helperExe))
+            {
+                MessageBox.Show(I18n.T("driver_missing", driverDir), "Keil Driver", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (!File.Exists(Path.Combine(keilDir, "TOOLS.INI")))
+            {
+                MessageBox.Show("TOOLS.INI not found in:\n" + keilDir, "Keil Driver", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (Process.GetProcessesByName("UV4").Length > 0)
+            {
+                MessageBox.Show("Please close Keil uVision (UV4.exe) first, then try again.", "Keil Driver", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = helperExe,
+                    Arguments = "\"" + keilDir + "\"",
+                    WorkingDirectory = driverDir,
+                    UseShellExecute = true,
+                    Verb = "runas"
+                };
+                var proc = Process.Start(psi);
+                if (proc != null)
+                {
+                    proc.WaitForExit();
+                    if (proc.ExitCode == 0)
+                    {
+                        _keilRootDir = keilDir;
+                        SaveConfig();
+                        MessageBox.Show("Keil driver installed/updated successfully!\n\n" + keilDir, "Keil Driver", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    else
+                    {
+                        MessageBox.Show("Installer exited with code " + proc.ExitCode, "Keil Driver", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Keil Driver", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        internal void RunPyocdTask(string pyArgs, string doneBanner, bool needsTargetBus, Action<string> onLog, Action onDone)
+        {
+            bool wasGdb = _gdbModeActive;
+            Task.Run(() =>
+            {
+                if (needsTargetBus)
+                {
+                    if (wasGdb) StopGdbProcess();
+                    PauseKeilProxy();
+                }
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "python",
+                        Arguments = pyArgs,
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        StandardOutputEncoding = Encoding.UTF8,
+                        StandardErrorEncoding = Encoding.UTF8,
+                        CreateNoWindow = true,
+                        WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
+                    };
+                    onLog("> python " + pyArgs);
+                    using (var proc = new Process { StartInfo = psi })
+                    {
+                        proc.OutputDataReceived += (ps, pe) => { if (pe.Data != null) onLog(pe.Data); };
+                        proc.ErrorDataReceived += (ps, pe) => { if (pe.Data != null) onLog(pe.Data); };
+                        proc.Start();
+                        proc.BeginOutputReadLine();
+                        proc.BeginErrorReadLine();
+                        proc.WaitForExit();
+                        onLog(proc.ExitCode == 0
+                            ? ("\r\n=== " + doneBanner + " SUCCESS ===")
+                            : ("\r\n=== " + doneBanner + " FAILED (exit " + proc.ExitCode + ") ==="));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    onLog("[ERROR] " + ex.Message);
+                }
+                finally
+                {
+                    if (needsTargetBus)
+                    {
+                        if (wasGdb)
+                            _uiInvoker.BeginInvoke(new Action(() => SwitchWorkMode("pyocd", false)));
+                        else
+                            ResumeKeilProxy();
+                    }
+                    if (onDone != null) onDone();
+                }
+            });
+        }
+
         public TrayApp()
         {
             _uiInvoker = new Control();
@@ -617,7 +824,7 @@ namespace C3DAPLinkTray
                 ContextMenuStrip = menu,
                 Visible = true
             };
-            _trayIcon.DoubleClick += (s, e) => OpenWebConsole();
+            _trayIcon.DoubleClick += (s, e) => ShowDashboard(0);
 
             ApplyLanguageText();
 
@@ -663,12 +870,12 @@ namespace C3DAPLinkTray
             _modeMenu.DropDownItems.Add(_modeKeilItem);
             _modeMenu.DropDownItems.Add(_modePyocdItem);
 
-            _pyocdFlashItem = new ToolStripMenuItem("", null, (s, e) => PromptPyocdFlash());
+            _pyocdFlashItem = new ToolStripMenuItem("", null, (s, e) => ShowDashboard(1));
             _pyocdFlashItem.Visible = (_workMode == "pyocd");
-            _keilDirItem = new ToolStripMenuItem("", null, (s, e) => PromptSetKeilRoot());
-            _pinItem = new ToolStripMenuItem("", null, (s, e) => PromptPinConfig());
+            _keilDirItem = new ToolStripMenuItem("", null, (s, e) => ShowDashboard(3));
+            _pinItem = new ToolStripMenuItem("", null, (s, e) => ShowDashboard(2));
             _webItem = new ToolStripMenuItem("", null, (s, e) => OpenWebConsole());
-            _discoverItem = new ToolStripMenuItem("", null, (s, e) => PromptDiscoverDevices());
+            _discoverItem = new ToolStripMenuItem("", null, (s, e) => ShowDashboard(0));
             _ipItem = new ToolStripMenuItem("", null, (s, e) => PromptChangeIp());
             _reconnectItem = new ToolStripMenuItem("", null, (s, e) => TriggerReconnect());
 
@@ -691,7 +898,7 @@ namespace C3DAPLinkTray
                 TriggerReconnect();
             };
 
-            _driverItem = new ToolStripMenuItem("", null, (s, e) => PromptInstallKeilDriver());
+            _driverItem = new ToolStripMenuItem("", null, (s, e) => ShowDashboard(3));
 
             _langMenu = new ToolStripMenuItem();
             var langs = new[]
@@ -737,7 +944,7 @@ namespace C3DAPLinkTray
             return menu;
         }
 
-        private void SwitchLanguage(string langCode)
+        internal void SwitchLanguage(string langCode)
         {
             I18n.CurrentLang = langCode;
             SaveConfig();
@@ -963,6 +1170,7 @@ namespace C3DAPLinkTray
                 string tip = "C3 DAPLink - " + stText;
                 _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
                 _statusItem.Text = stText;
+                if (_mainWin != null) _mainWin.UpdateHeaderStatus(connected, stText, _deviceIp);
             }
             catch { }
         }
@@ -1025,7 +1233,7 @@ namespace C3DAPLinkTray
             }
         }
 
-        private void SetBaudrate(int ch, int baud)
+        internal void SetBaudrate(int ch, int baud)
         {
             Task.Run(() =>
             {
@@ -1044,7 +1252,7 @@ namespace C3DAPLinkTray
             });
         }
 
-        private void ResetTarget()
+        internal void ResetTarget()
         {
             Task.Run(() =>
             {
@@ -1063,7 +1271,7 @@ namespace C3DAPLinkTray
             });
         }
 
-        private void OpenWebConsole()
+        internal void OpenWebConsole()
         {
             try { Process.Start("http://" + _deviceIp); } catch { }
         }
@@ -1218,7 +1426,7 @@ namespace C3DAPLinkTray
             catch { }
         }
 
-        private bool IsAutoStartEnabled()
+        internal bool IsAutoStartEnabled()
         {
             try
             {
@@ -1232,7 +1440,7 @@ namespace C3DAPLinkTray
             catch { return false; }
         }
 
-        private void ToggleAutoStart(bool enable)
+        internal void ToggleAutoStart(bool enable)
         {
             try
             {
@@ -1265,7 +1473,7 @@ namespace C3DAPLinkTray
             return (m.Success && int.TryParse(m.Groups[1].Value, out v)) ? v : fallback;
         }
 
-        private bool FetchPinsFromDevice(out int[] vals, out string errMsg)
+        internal bool FetchPinsFromDevice(out int[] vals, out string errMsg)
         {
             vals = new int[7];
             errMsg = null;
@@ -1656,7 +1864,7 @@ namespace C3DAPLinkTray
             catch { }
         }
 
-        private void SwitchWorkMode(string mode, bool showTip)
+        internal void SwitchWorkMode(string mode, bool showTip)
         {
             string pyScript = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
             if (mode == "pyocd")
@@ -1731,7 +1939,7 @@ namespace C3DAPLinkTray
             }
         }
 
-        private List<string> RunPyocdHelper(string subArgs)
+        internal List<string> RunPyocdHelper(string subArgs)
         {
             var lines = new List<string>();
             string pyScript = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
@@ -1818,7 +2026,7 @@ namespace C3DAPLinkTray
             }
         }
 
-        private static bool TryParseHexOrDec(string raw, out uint val)
+        internal static bool TryParseHexOrDec(string raw, out uint val)
         {
             val = 0;
             if (string.IsNullOrWhiteSpace(raw)) return false;
@@ -2211,7 +2419,7 @@ namespace C3DAPLinkTray
 
                 btnFile.Click += (s, e) =>
                 {
-                    using (var ofd = new OpenFileDialog())
+                    using (var ofd = new System.Windows.Forms.OpenFileDialog())
                     {
                         ofd.Filter = "Firmware (*.hex;*.elf;*.axf;*.bin)|*.hex;*.elf;*.axf;*.bin|All Files (*.*)|*.*";
                         if (File.Exists(txtFile.Text)) ofd.InitialDirectory = Path.GetDirectoryName(txtFile.Text);
@@ -2226,7 +2434,7 @@ namespace C3DAPLinkTray
 
                 btnPack.Click += (s, e) =>
                 {
-                    using (var ofd = new OpenFileDialog())
+                    using (var ofd = new System.Windows.Forms.OpenFileDialog())
                     {
                         ofd.Filter = "CMSIS Pack (*.pack)|*.pack|All Files (*.*)|*.*";
                         if (ofd.ShowDialog() == DialogResult.OK)
@@ -2252,7 +2460,7 @@ namespace C3DAPLinkTray
 
                 btnReadBrowse.Click += (s, e) =>
                 {
-                    using (var sfd = new SaveFileDialog())
+                    using (var sfd = new System.Windows.Forms.SaveFileDialog())
                     {
                         sfd.Filter = "Intel HEX (*.hex)|*.hex|Raw Binary (*.bin)|*.bin";
                         sfd.FileName = Path.GetFileName(txtReadFile.Text);
@@ -2362,7 +2570,7 @@ namespace C3DAPLinkTray
                         return;
                     }
                     bool inIsHex = inFile.EndsWith(".hex", StringComparison.OrdinalIgnoreCase);
-                    using (var sfd = new SaveFileDialog())
+                    using (var sfd = new System.Windows.Forms.SaveFileDialog())
                     {
                         sfd.Filter = inIsHex ? "Raw Binary (*.bin)|*.bin|Intel HEX (*.hex)|*.hex"
                                              : "Intel HEX (*.hex)|*.hex|Raw Binary (*.bin)|*.bin";
@@ -2425,11 +2633,16 @@ namespace C3DAPLinkTray
 
         private void ExitApp()
         {
+            _isExiting = true;
             _running = false;
             StopGdbProcess();
             lock (_proxyLock)
             {
                 try { ElaphureNative.el_proxy_stop(); } catch { }
+            }
+            if (_mainWin != null)
+            {
+                try { _mainWin.Close(); } catch { }
             }
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
@@ -2438,7 +2651,10 @@ namespace C3DAPLinkTray
             if (_hIconConnected != IntPtr.Zero) DestroyIcon(_hIconConnected);
             if (_hIconDisconnected != IntPtr.Zero) DestroyIcon(_hIconDisconnected);
             if (_uiInvoker != null) _uiInvoker.Dispose();
-            Application.Exit();
+            if (System.Windows.Application.Current != null)
+                System.Windows.Application.Current.Shutdown();
+            else
+                Application.Exit();
         }
 
         private static IntPtr CreateEsp32HIcon(Color statusColor)
@@ -2502,7 +2718,11 @@ namespace C3DAPLinkTray
                 if (!createdNew) return;
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayApp());
+                var wpfApp = new System.Windows.Application();
+                wpfApp.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+                var tray = new TrayApp();
+                tray.ShowDashboard(0);
+                wpfApp.Run();
             }
         }
     }

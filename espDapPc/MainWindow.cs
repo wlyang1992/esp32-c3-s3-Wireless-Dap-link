@@ -1,0 +1,1343 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using WinForms = System.Windows.Forms;
+
+namespace C3DAPLinkTray
+{
+    internal class MainWindow : Window
+    {
+        private readonly TrayApp _app;
+
+        // Header / Status
+        private Ellipse _statusDot;
+        private TextBlock _lblHeaderStatus;
+        private TextBlock _lblHeaderIp;
+
+        // Sidebar buttons
+        private Button _navDashboard;
+        private Button _navFlash;
+        private Button _navPins;
+        private Button _navSettings;
+
+        // Pages
+        private Grid _pageDashboard;
+        private Grid _pageFlash;
+        private Grid _pagePins;
+        private Grid _pageSettings;
+
+        // Dashboard controls
+        private TextBox _txtDashIp;
+        private Button _btnModeKeil;
+        private Button _btnModePyocd;
+        private ComboBox _cmbBaud1;
+        private ComboBox _cmbBaud2;
+        private ListBox _lstLanDevices;
+        private TextBlock _lblScanStatus;
+        private List<string> _scannedIps = new List<string>();
+
+        // Flash & Read controls
+        private ComboBox _cmbPack;
+        private ComboBox _cmbTarget;
+        private TextBlock _lblPackInfo;
+        private Button _btnTabFlash;
+        private Button _btnTabRead;
+        private Border _panelFlash;
+        private Border _panelRead;
+        private TextBox _txtFwFile;
+        private TextBox _txtBaseAddr;
+        private TextBlock _lblBaseHint;
+        private TextBox _txtReadAddr;
+        private ComboBox _cmbReadSize;
+        private TextBox _txtReadFile;
+        private TextBox _txtLog;
+        private ProgressBar _progressBar;
+        private TextBlock _lblPct;
+        private Button _btnDoFlash;
+        private Button _btnDoRead;
+        private Button _btnDoConvert;
+        private Button _btnDoClone;
+        private List<string> _packLabels = new List<string>();
+        private List<string> _packPaths = new List<string>();
+        private bool _suppressFlashEvents = true;
+
+        // Pins controls
+        private ComboBox[] _pinCombos = new ComboBox[7];
+        private TextBlock _lblPinStatus;
+        private readonly int[] _safeGpios = { 0, 1, 2, 3, 4, 5, 6, 7, 10, 20, 21 };
+
+        // Settings controls
+        private ComboBox _cmbLang;
+        private TextBox _txtKeilRoot;
+        private CheckBox _chkAutoStart;
+        private CheckBox _chkVendorFast;
+        private TextBlock _lblDriverStatus;
+        private bool _suppressSettingEvents = true;
+
+        private const string DarkThemeXaml = @"
+<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+                    xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+    <SolidColorBrush x:Key='BgDeep' Color='#0B1120'/>
+    <SolidColorBrush x:Key='BgSidebar' Color='#0F172A'/>
+    <SolidColorBrush x:Key='BgCard' Color='#162033'/>
+    <SolidColorBrush x:Key='BgInput' Color='#0F172A'/>
+    <SolidColorBrush x:Key='BorderSubtle' Color='#26334D'/>
+    <SolidColorBrush x:Key='Accent' Color='#3B82F6'/>
+    <SolidColorBrush x:Key='AccentHover' Color='#2563EB'/>
+    <SolidColorBrush x:Key='TextPrimary' Color='#F8FAFC'/>
+    <SolidColorBrush x:Key='TextMuted' Color='#94A3B8'/>
+
+    <Style x:Key='CardStyle' TargetType='Border'>
+        <Setter Property='Background' Value='{StaticResource BgCard}'/>
+        <Setter Property='BorderBrush' Value='{StaticResource BorderSubtle}'/>
+        <Setter Property='BorderThickness' Value='1'/>
+        <Setter Property='CornerRadius' Value='10'/>
+        <Setter Property='Padding' Value='14'/>
+    </Style>
+
+    <Style x:Key='PrimaryBtn' TargetType='Button'>
+        <Setter Property='Background' Value='#3B82F6'/>
+        <Setter Property='Foreground' Value='#FFFFFF'/>
+        <Setter Property='BorderThickness' Value='0'/>
+        <Setter Property='Padding' Value='14,7'/>
+        <Setter Property='FontSize' Value='12.5'/>
+        <Setter Property='FontWeight' Value='SemiBold'/>
+        <Setter Property='Cursor' Value='Hand'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='Button'>
+                    <Border x:Name='bd' Background='{TemplateBinding Background}' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property='IsMouseOver' Value='True'>
+                            <Setter TargetName='bd' Property='Background' Value='#2563EB'/>
+                        </Trigger>
+                        <Trigger Property='IsEnabled' Value='False'>
+                            <Setter TargetName='bd' Property='Opacity' Value='0.45'/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key='SecondaryBtn' TargetType='Button'>
+        <Setter Property='Background' Value='#1E293B'/>
+        <Setter Property='Foreground' Value='#E2E8F0'/>
+        <Setter Property='BorderBrush' Value='#334155'/>
+        <Setter Property='BorderThickness' Value='1'/>
+        <Setter Property='Padding' Value='12,6'/>
+        <Setter Property='FontSize' Value='12'/>
+        <Setter Property='Cursor' Value='Hand'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='Button'>
+                    <Border x:Name='bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property='IsMouseOver' Value='True'>
+                            <Setter TargetName='bd' Property='Background' Value='#334155'/>
+                        </Trigger>
+                        <Trigger Property='IsEnabled' Value='False'>
+                            <Setter TargetName='bd' Property='Opacity' Value='0.45'/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key='DangerBtn' TargetType='Button' BasedOn='{StaticResource PrimaryBtn}'>
+        <Setter Property='Background' Value='#DC2626'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='Button'>
+                    <Border x:Name='bd' Background='{TemplateBinding Background}' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property='IsMouseOver' Value='True'>
+                            <Setter TargetName='bd' Property='Background' Value='#B91C1C'/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key='SuccessBtn' TargetType='Button' BasedOn='{StaticResource PrimaryBtn}'>
+        <Setter Property='Background' Value='#059669'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='Button'>
+                    <Border x:Name='bd' Background='{TemplateBinding Background}' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                        <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property='IsMouseOver' Value='True'>
+                            <Setter TargetName='bd' Property='Background' Value='#047857'/>
+                        </Trigger>
+                        <Trigger Property='IsEnabled' Value='False'>
+                            <Setter TargetName='bd' Property='Opacity' Value='0.45'/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key='NavBtn' TargetType='Button'>
+        <Setter Property='Background' Value='Transparent'/>
+        <Setter Property='Foreground' Value='#94A3B8'/>
+        <Setter Property='BorderThickness' Value='0'/>
+        <Setter Property='Padding' Value='14,10'/>
+        <Setter Property='FontSize' Value='13'/>
+        <Setter Property='HorizontalContentAlignment' Value='Left'/>
+        <Setter Property='Cursor' Value='Hand'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='Button'>
+                    <Border x:Name='bd' Background='{TemplateBinding Background}' CornerRadius='8' Padding='{TemplateBinding Padding}' Margin='8,2'>
+                        <ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center'/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property='IsMouseOver' Value='True'>
+                            <Setter TargetName='bd' Property='Background' Value='#1E293B'/>
+                            <Setter Property='Foreground' Value='#F8FAFC'/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key='DarkTextBox' TargetType='TextBox'>
+        <Setter Property='Background' Value='#0F172A'/>
+        <Setter Property='Foreground' Value='#F8FAFC'/>
+        <Setter Property='CaretBrush' Value='#3B82F6'/>
+        <Setter Property='BorderBrush' Value='#334155'/>
+        <Setter Property='BorderThickness' Value='1'/>
+        <Setter Property='Padding' Value='8,5'/>
+        <Setter Property='FontSize' Value='12.5'/>
+        <Setter Property='VerticalContentAlignment' Value='Center'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='TextBox'>
+                    <Border x:Name='bd' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='6'>
+                        <ScrollViewer x:Name='PART_ContentHost' Margin='2,0'/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property='IsFocused' Value='True'>
+                            <Setter TargetName='bd' Property='BorderBrush' Value='#3B82F6'/>
+                        </Trigger>
+                        <Trigger Property='IsEnabled' Value='False'>
+                            <Setter TargetName='bd' Property='Opacity' Value='0.45'/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key='ModernProgress' TargetType='ProgressBar'>
+        <Setter Property='Height' Value='10'/>
+        <Setter Property='Background' Value='#0F172A'/>
+        <Setter Property='Foreground' Value='#3B82F6'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='ProgressBar'>
+                    <Grid>
+                        <Border x:Name='PART_Track' Background='{TemplateBinding Background}' CornerRadius='5' BorderBrush='#26334D' BorderThickness='1'/>
+                        <Border x:Name='PART_Indicator' HorizontalAlignment='Left' CornerRadius='5'>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint='0,0' EndPoint='1,0'>
+                                    <GradientStop Color='#3B82F6' Offset='0'/>
+                                    <GradientStop Color='#10B981' Offset='1'/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>
+";
+
+        public MainWindow(TrayApp app)
+        {
+            _app = app;
+
+            Title = "ESP32-C3 Wireless DAPLink";
+            Width = 860;
+            Height = 580;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.NoResize;
+            FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
+
+            var dict = (ResourceDictionary)XamlReader.Parse(DarkThemeXaml);
+            Resources.MergedDictionaries.Add(dict);
+
+            BuildLayout();
+            Closing += (s, e) =>
+            {
+                if (!_app.IsExiting)
+                {
+                    e.Cancel = true;
+                    Hide();
+                }
+            };
+            Loaded += (s, e) =>
+            {
+                SyncFromAppState();
+                PopulatePacksAsync();
+            };
+        }
+
+        private static SolidColorBrush Hex(string hex)
+        {
+            return (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
+        }
+
+        private void BuildLayout()
+        {
+            var outer = new Border
+            {
+                Background = Hex("#0B1120"),
+                BorderBrush = Hex("#26334D"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Margin = new Thickness(8)
+            };
+
+            var rootGrid = new Grid();
+            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(46) });
+            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            // --- Custom Title Bar ---
+            var titleBar = new Border
+            {
+                Background = Hex("#0F172A"),
+                CornerRadius = new CornerRadius(12, 12, 0, 0),
+                BorderBrush = Hex("#1E293B"),
+                BorderThickness = new Thickness(0, 0, 0, 1)
+            };
+            titleBar.MouseLeftButtonDown += (s, e) => { if (e.LeftButton == MouseButtonState.Pressed) DragMove(); };
+
+            var titleGrid = new Grid();
+            titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var titleLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            _statusDot = new Ellipse { Width = 10, Height = 10, Fill = Hex("#EF4444"), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            var lblTitle = new TextBlock { Text = "ESP32-C3 Wireless DAPLink", Foreground = Hex("#F8FAFC"), FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            _lblHeaderStatus = new TextBlock { Text = "", Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(12, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            _lblHeaderIp = new TextBlock { Text = "", Foreground = Hex("#60A5FA"), FontSize = 12, FontWeight = FontWeights.Medium, Margin = new Thickness(10, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            titleLeft.Children.Add(_statusDot);
+            titleLeft.Children.Add(lblTitle);
+            titleLeft.Children.Add(_lblHeaderStatus);
+            titleLeft.Children.Add(_lblHeaderIp);
+            titleGrid.Children.Add(titleLeft);
+
+            var titleBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            var btnMin = MakeChromeBtn("—", "#94A3B8", "#1E293B", () => Hide());
+            var btnClose = MakeChromeBtn("✕", "#94A3B8", "#DC2626", () => Hide());
+            titleBtns.Children.Add(btnMin);
+            titleBtns.Children.Add(btnClose);
+            Grid.SetColumn(titleBtns, 1);
+            titleGrid.Children.Add(titleBtns);
+            titleBar.Child = titleGrid;
+            rootGrid.Children.Add(titleBar);
+
+            // --- Body: Left Sidebar + Right Content ---
+            var body = new Grid();
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(185) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetRow(body, 1);
+
+            var sidebar = new Border
+            {
+                Background = Hex("#0F172A"),
+                CornerRadius = new CornerRadius(0, 0, 0, 12),
+                BorderBrush = Hex("#1E293B"),
+                BorderThickness = new Thickness(0, 0, 1, 0),
+                Padding = new Thickness(0, 12, 0, 12)
+            };
+            var sideStack = new StackPanel();
+            _navDashboard = MakeNavBtn("⚡  Dashboard", () => ShowPage(0));
+            _navFlash = MakeNavBtn("🚀  Flash & Read", () => ShowPage(1));
+            _navPins = MakeNavBtn("🔌  GPIO Pins", () => { ShowPage(2); LoadPinsFromDeviceAsync(); });
+            _navSettings = MakeNavBtn("⚙  Settings", () => ShowPage(3));
+            sideStack.Children.Add(_navDashboard);
+            sideStack.Children.Add(_navFlash);
+            sideStack.Children.Add(_navPins);
+            sideStack.Children.Add(_navSettings);
+            sidebar.Child = sideStack;
+            body.Children.Add(sidebar);
+
+            var contentHost = new Grid { Margin = new Thickness(16) };
+            Grid.SetColumn(contentHost, 1);
+
+            _pageDashboard = BuildDashboardPage();
+            _pageFlash = BuildFlashPage();
+            _pagePins = BuildPinsPage();
+            _pageSettings = BuildSettingsPage();
+
+            contentHost.Children.Add(_pageDashboard);
+            contentHost.Children.Add(_pageFlash);
+            contentHost.Children.Add(_pagePins);
+            contentHost.Children.Add(_pageSettings);
+            body.Children.Add(contentHost);
+
+            rootGrid.Children.Add(body);
+            outer.Child = rootGrid;
+            Content = outer;
+
+            ShowPage(0);
+        }
+
+        private Button MakeChromeBtn(string text, string fg, string hoverBg, Action onClick)
+        {
+            var btn = new Button
+            {
+                Content = text,
+                Width = 34,
+                Height = 28,
+                Background = Brushes.Transparent,
+                Foreground = Hex(fg),
+                BorderThickness = new Thickness(0),
+                FontSize = 12,
+                Cursor = Cursors.Hand,
+                Margin = new Thickness(2, 0, 0, 0)
+            };
+            btn.Click += (s, e) => onClick();
+            btn.MouseEnter += (s, e) => { btn.Background = Hex(hoverBg); btn.Foreground = Brushes.White; };
+            btn.MouseLeave += (s, e) => { btn.Background = Brushes.Transparent; btn.Foreground = Hex(fg); };
+            return btn;
+        }
+
+        private Button MakeNavBtn(string text, Action onClick)
+        {
+            var btn = new Button { Content = text, Style = (Style)Resources["NavBtn"] };
+            btn.Click += (s, e) => onClick();
+            return btn;
+        }
+
+        public void ShowPage(int idx)
+        {
+            _pageDashboard.Visibility = (idx == 0) ? Visibility.Visible : Visibility.Collapsed;
+            _pageFlash.Visibility = (idx == 1) ? Visibility.Visible : Visibility.Collapsed;
+            _pagePins.Visibility = (idx == 2) ? Visibility.Visible : Visibility.Collapsed;
+            _pageSettings.Visibility = (idx == 3) ? Visibility.Visible : Visibility.Collapsed;
+
+            Button[] navs = { _navDashboard, _navFlash, _navPins, _navSettings };
+            for (int i = 0; i < navs.Length; i++)
+            {
+                navs[i].Background = (i == idx) ? Hex("#1D4ED8") : Brushes.Transparent;
+                navs[i].Foreground = (i == idx) ? Hex("#FFFFFF") : Hex("#94A3B8");
+            }
+        }
+
+        // ==================== PAGE 0: DASHBOARD ====================
+        private Grid BuildDashboardPage()
+        {
+            var g = new Grid();
+            var stack = new StackPanel();
+
+            // Card 1: Connection & Mode
+            var cardConn = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
+            var connStack = new StackPanel();
+            connStack.Children.Add(MakeSectionTitle("Device & Work Mode"));
+
+            var ipRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 10) };
+            ipRow.Children.Add(new TextBlock { Text = "ESP32-C3 IP:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 });
+            _txtDashIp = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 175 };
+            var btnSaveIp = new Button { Content = "Connect", Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(8, 0, 0, 0) };
+            btnSaveIp.Click += (s, e) => _app.SetDeviceIp(_txtDashIp.Text.Trim());
+            var btnReset = new Button { Content = "nRESET Target", Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) };
+            btnReset.Click += (s, e) => _app.ResetTarget();
+            var btnWeb = new Button { Content = "Web Console", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) };
+            btnWeb.Click += (s, e) => _app.OpenWebConsole();
+            ipRow.Children.Add(_txtDashIp);
+            ipRow.Children.Add(btnSaveIp);
+            ipRow.Children.Add(btnReset);
+            ipRow.Children.Add(btnWeb);
+            connStack.Children.Add(ipRow);
+
+            var modeRow = new StackPanel { Orientation = Orientation.Horizontal };
+            modeRow.Children.Add(new TextBlock { Text = "Work Mode:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 });
+            _btnModeKeil = new Button { Content = "Keil Mode (elaphureLink)", Style = (Style)Resources["SecondaryBtn"], Width = 205 };
+            _btnModeKeil.Click += (s, e) => { _app.SwitchWorkMode("keil", true); UpdateModeButtons(); };
+            _btnModePyocd = new Button { Content = "pyOCD Mode (Flash / GDB :3333)", Style = (Style)Resources["SecondaryBtn"], Width = 235, Margin = new Thickness(10, 0, 0, 0) };
+            _btnModePyocd.Click += (s, e) => { _app.SwitchWorkMode("pyocd", true); UpdateModeButtons(); };
+            modeRow.Children.Add(_btnModeKeil);
+            modeRow.Children.Add(_btnModePyocd);
+            connStack.Children.Add(modeRow);
+            cardConn.Child = connStack;
+            stack.Children.Add(cardConn);
+
+            // Card 2: Dual UART Baudrate
+            var cardUart = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
+            var uartStack = new StackPanel();
+            uartStack.Children.Add(MakeSectionTitle("Dual High-Speed Wireless UART (Up to 2.5 Mbps)"));
+            int[] bauds = { 9600, 19200, 38400, 57600, 115200, 230400, 460800, 500000, 921600, 1000000, 1500000, 2000000, 2500000 };
+
+            var u1Row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8) };
+            u1Row.Children.Add(new TextBlock { Text = "UART 1 (TCP :8080)", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center, Width = 145 });
+            _cmbBaud1 = new ComboBox { Width = 140, IsEditable = true };
+            foreach (int b in bauds) _cmbBaud1.Items.Add(b.ToString());
+            _cmbBaud1.Text = "921600";
+            var btnB1 = new Button { Content = "Apply", Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) };
+            btnB1.Click += (s, e) => { int v; if (int.TryParse(_cmbBaud1.Text.Trim(), out v)) _app.SetBaudrate(1, v); };
+            u1Row.Children.Add(_cmbBaud1);
+            u1Row.Children.Add(btnB1);
+            uartStack.Children.Add(u1Row);
+
+            var u2Row = new StackPanel { Orientation = Orientation.Horizontal };
+            u2Row.Children.Add(new TextBlock { Text = "UART 2 (TCP :8081)", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center, Width = 145 });
+            _cmbBaud2 = new ComboBox { Width = 140, IsEditable = true };
+            foreach (int b in bauds) _cmbBaud2.Items.Add(b.ToString());
+            _cmbBaud2.Text = "921600";
+            var btnB2 = new Button { Content = "Apply", Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) };
+            btnB2.Click += (s, e) => { int v; if (int.TryParse(_cmbBaud2.Text.Trim(), out v)) _app.SetBaudrate(2, v); };
+            u2Row.Children.Add(_cmbBaud2);
+            u2Row.Children.Add(btnB2);
+            uartStack.Children.Add(u2Row);
+
+            cardUart.Child = uartStack;
+            stack.Children.Add(cardUart);
+
+            // Card 3: LAN Device Discovery
+            var cardLan = new Border { Style = (Style)Resources["CardStyle"] };
+            var lanStack = new StackPanel();
+            var lanHdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var btnScan = new Button { Content = "Scan LAN (UDP 3241)", Style = (Style)Resources["SecondaryBtn"] };
+            DockPanel.SetDock(btnScan, Dock.Right);
+            lanHdr.Children.Add(btnScan);
+            lanHdr.Children.Add(MakeSectionTitle("LAN ESP32-C3 Devices"));
+            lanStack.Children.Add(lanHdr);
+
+            _lblScanStatus = new TextBlock { Text = "Click Scan to discover ESP32-C3 devices on your network.", Foreground = Hex("#94A3B8"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6) };
+            lanStack.Children.Add(_lblScanStatus);
+
+            _lstLanDevices = new ListBox
+            {
+                Height = 96,
+                Background = Hex("#0F172A"),
+                Foreground = Hex("#E2E8F0"),
+                BorderBrush = Hex("#334155"),
+                BorderThickness = new Thickness(1),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12
+            };
+            _lstLanDevices.MouseDoubleClick += (s, e) =>
+            {
+                int idx = _lstLanDevices.SelectedIndex;
+                if (idx >= 0 && idx < _scannedIps.Count)
+                {
+                    _txtDashIp.Text = _scannedIps[idx];
+                    _app.SetDeviceIp(_scannedIps[idx]);
+                }
+            };
+            btnScan.Click += (s, e) =>
+            {
+                btnScan.IsEnabled = false;
+                _lblScanStatus.Text = "Broadcasting UDP discovery (1s)...";
+                _lstLanDevices.Items.Clear();
+                _scannedIps.Clear();
+                Task.Run(() =>
+                {
+                    var found = _app.DiscoverLanDevices();
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (found.Count == 0)
+                            _lblScanStatus.Text = "No devices found on LAN.";
+                        else
+                        {
+                            _lblScanStatus.Text = string.Format("Found {0} device(s). Double-click to connect:", found.Count);
+                            foreach (var d in found)
+                            {
+                                _scannedIps.Add(d[0]);
+                                _lstLanDevices.Items.Add(string.Format("{0,-16} | ID: {1} | Wi-Fi: {2}", d[0], d[1], d[2]));
+                            }
+                        }
+                        btnScan.IsEnabled = true;
+                    }));
+                });
+            };
+            lanStack.Children.Add(_lstLanDevices);
+            cardLan.Child = lanStack;
+            stack.Children.Add(cardLan);
+
+            g.Children.Add(stack);
+            return g;
+        }
+
+        // ==================== PAGE 1: FLASH & READ ====================
+        private Grid BuildFlashPage()
+        {
+            var g = new Grid();
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // Top card: Pack + Target
+            var cardMcu = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 10) };
+            var mcuStack = new StackPanel();
+            var r1 = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            r1.Children.Add(new TextBlock { Text = "Keil / CMSIS Pack:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            _cmbPack = new ComboBox { IsEditable = true, Margin = new Thickness(0, 0, 8, 0) };
+            Grid.SetColumn(_cmbPack, 1);
+            var btnBrowsePack = new Button { Content = "Browse...", Style = (Style)Resources["SecondaryBtn"] };
+            Grid.SetColumn(btnBrowsePack, 2);
+            r1.Children.Add(_cmbPack);
+            r1.Children.Add(btnBrowsePack);
+            mcuStack.Children.Add(r1);
+
+            var r2 = new Grid();
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            r2.Children.Add(new TextBlock { Text = "Target MCU:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            _cmbTarget = new ComboBox { IsEditable = true };
+            Grid.SetColumn(_cmbTarget, 1);
+            _lblPackInfo = new TextBlock { Foreground = Hex("#60A5FA"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), FontSize = 12 };
+            Grid.SetColumn(_lblPackInfo, 2);
+            r2.Children.Add(_cmbTarget);
+            r2.Children.Add(_lblPackInfo);
+            mcuStack.Children.Add(r2);
+            cardMcu.Child = mcuStack;
+            g.Children.Add(cardMcu);
+
+            // Middle: Segmented Flash / Read & Clone
+            var midStack = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            Grid.SetRow(midStack, 1);
+            var tabBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            _btnTabFlash = new Button { Content = "Flash Firmware (.hex/.elf/.bin)", Style = (Style)Resources["PrimaryBtn"] };
+            _btnTabRead = new Button { Content = "Read Flash / Backup & Clone", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) };
+            _btnTabFlash.Click += (s, e) => SwitchFlashTab(false);
+            _btnTabRead.Click += (s, e) => SwitchFlashTab(true);
+            tabBar.Children.Add(_btnTabFlash);
+            tabBar.Children.Add(_btnTabRead);
+            midStack.Children.Add(tabBar);
+
+            // Panel A: Flash
+            _panelFlash = new Border { Style = (Style)Resources["CardStyle"] };
+            var fStack = new StackPanel();
+            var fRow1 = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            fRow1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            fRow1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            fRow1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            fRow1.Children.Add(new TextBlock { Text = "Firmware File:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            _txtFwFile = new TextBox { Style = (Style)Resources["DarkTextBox"], Margin = new Thickness(0, 0, 8, 0) };
+            Grid.SetColumn(_txtFwFile, 1);
+            var btnBrowseFw = new Button { Content = "Browse...", Style = (Style)Resources["SecondaryBtn"] };
+            Grid.SetColumn(btnBrowseFw, 2);
+            fRow1.Children.Add(_txtFwFile);
+            fRow1.Children.Add(btnBrowseFw);
+            fStack.Children.Add(fRow1);
+
+            var fRow2 = new Grid();
+            fRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            fRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(145) });
+            fRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            fRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            fRow2.Children.Add(new TextBlock { Text = "Base Addr (.bin):", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            _txtBaseAddr = new TextBox { Style = (Style)Resources["DarkTextBox"] };
+            Grid.SetColumn(_txtBaseAddr, 1);
+            _lblBaseHint = new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), FontSize = 11.5 };
+            Grid.SetColumn(_lblBaseHint, 2);
+            _btnDoFlash = new Button { Content = "Start Flash", Style = (Style)Resources["SuccessBtn"], Width = 120 };
+            Grid.SetColumn(_btnDoFlash, 3);
+            fRow2.Children.Add(_txtBaseAddr);
+            fRow2.Children.Add(_lblBaseHint);
+            fRow2.Children.Add(_btnDoFlash);
+            fStack.Children.Add(fRow2);
+            _panelFlash.Child = fStack;
+            midStack.Children.Add(_panelFlash);
+
+            // Panel B: Read Flash & Clone
+            _panelRead = new Border { Style = (Style)Resources["CardStyle"], Visibility = Visibility.Collapsed };
+            var rdStack = new StackPanel();
+            var rdRow1 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            rdRow1.Children.Add(new TextBlock { Text = "Start Addr:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 80 });
+            _txtReadAddr = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 130 };
+            rdRow1.Children.Add(_txtReadAddr);
+            rdRow1.Children.Add(new TextBlock { Text = "Size:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 8, 0) });
+            _cmbReadSize = new ComboBox { Width = 185, IsEditable = true };
+            string[] sizes = { "0x10000 (64 KB)", "0x20000 (128 KB)", "0x40000 (256 KB)", "0x80000 (512 KB)", "0x100000 (1 MB)", "0x200000 (2 MB)" };
+            foreach (string sz in sizes) _cmbReadSize.Items.Add(sz);
+            rdRow1.Children.Add(_cmbReadSize);
+            rdStack.Children.Add(rdRow1);
+
+            var rdRow2 = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            rdRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+            rdRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rdRow2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            rdRow2.Children.Add(new TextBlock { Text = "Export File:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            _txtReadFile = new TextBox { Style = (Style)Resources["DarkTextBox"], Margin = new Thickness(0, 0, 8, 0) };
+            Grid.SetColumn(_txtReadFile, 1);
+            var btnBrowseRead = new Button { Content = "Save As...", Style = (Style)Resources["SecondaryBtn"] };
+            Grid.SetColumn(btnBrowseRead, 2);
+            rdRow2.Children.Add(_txtReadFile);
+            rdRow2.Children.Add(btnBrowseRead);
+            rdStack.Children.Add(rdRow2);
+
+            var rdBtns = new StackPanel { Orientation = Orientation.Horizontal };
+            _btnDoRead = new Button { Content = "Read Flash", Style = (Style)Resources["PrimaryBtn"], Width = 130 };
+            _btnDoConvert = new Button { Content = "Export .bin / .hex", Style = (Style)Resources["SecondaryBtn"], Width = 150, Margin = new Thickness(10, 0, 0, 0) };
+            _btnDoClone = new Button { Content = "Flash Dump to Target", Style = (Style)Resources["SuccessBtn"], Width = 175, Margin = new Thickness(10, 0, 0, 0) };
+            rdBtns.Children.Add(_btnDoRead);
+            rdBtns.Children.Add(_btnDoConvert);
+            rdBtns.Children.Add(_btnDoClone);
+            rdStack.Children.Add(rdBtns);
+            _panelRead.Child = rdStack;
+            midStack.Children.Add(_panelRead);
+
+            g.Children.Add(midStack);
+
+            // Log Box
+            _txtLog = new TextBox
+            {
+                Background = Hex("#070B14"),
+                Foreground = Hex("#CBD5E1"),
+                BorderBrush = Hex("#26334D"),
+                BorderThickness = new Thickness(1),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11.5,
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                TextWrapping = TextWrapping.Wrap,
+                Padding = new Thickness(8)
+            };
+            Grid.SetRow(_txtLog, 2);
+            g.Children.Add(_txtLog);
+
+            // Progress Bar
+            var progGrid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+            _progressBar = new ProgressBar { Style = (Style)Resources["ModernProgress"], Minimum = 0, Maximum = 100, Value = 0 };
+            _lblPct = new TextBlock { Text = "0%", Foreground = Hex("#60A5FA"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_lblPct, 1);
+            progGrid.Children.Add(_progressBar);
+            progGrid.Children.Add(_lblPct);
+            Grid.SetRow(progGrid, 3);
+            g.Children.Add(progGrid);
+
+            // Wire up Flash & Read events
+            btnBrowseFw.Click += (s, e) =>
+            {
+                using (var ofd = new WinForms.OpenFileDialog())
+                {
+                    ofd.Filter = "Firmware (*.hex;*.elf;*.axf;*.bin)|*.hex;*.elf;*.axf;*.bin|All Files (*.*)|*.*";
+                    if (File.Exists(_txtFwFile.Text)) ofd.InitialDirectory = System.IO.Path.GetDirectoryName(_txtFwFile.Text);
+                    if (ofd.ShowDialog() == WinForms.DialogResult.OK)
+                    {
+                        _txtFwFile.Text = ofd.FileName;
+                        UpdateBaseAddrUi();
+                        SaveFlashUiState();
+                    }
+                }
+            };
+            btnBrowsePack.Click += (s, e) =>
+            {
+                using (var ofd = new WinForms.OpenFileDialog())
+                {
+                    ofd.Filter = "CMSIS Pack (*.pack)|*.pack|All Files (*.*)|*.*";
+                    if (ofd.ShowDialog() == WinForms.DialogResult.OK)
+                    {
+                        SelectCustomPack(ofd.FileName);
+                    }
+                }
+            };
+            btnBrowseRead.Click += (s, e) =>
+            {
+                using (var sfd = new WinForms.SaveFileDialog())
+                {
+                    sfd.Filter = "Intel HEX (*.hex)|*.hex|Raw Binary (*.bin)|*.bin";
+                    sfd.FileName = System.IO.Path.GetFileName(_txtReadFile.Text);
+                    if (sfd.ShowDialog() == WinForms.DialogResult.OK)
+                    {
+                        _txtReadFile.Text = sfd.FileName;
+                        SaveFlashUiState();
+                    }
+                }
+            };
+            _cmbPack.SelectionChanged += (s, e) =>
+            {
+                if (_suppressFlashEvents) return;
+                string pk = GetSelectedPackPath();
+                SaveFlashUiState();
+                LoadTargetsForPackAsync(pk, false);
+            };
+            _cmbTarget.SelectionChanged += (s, e) => SaveFlashUiState();
+            _cmbTarget.LostFocus += (s, e) => SaveFlashUiState();
+            _txtFwFile.TextChanged += (s, e) => { UpdateBaseAddrUi(); SaveFlashUiState(); };
+            _txtBaseAddr.TextChanged += (s, e) => SaveFlashUiState();
+            _txtReadAddr.TextChanged += (s, e) => SaveFlashUiState();
+            _cmbReadSize.LostFocus += (s, e) => SaveFlashUiState();
+            _txtReadFile.TextChanged += (s, e) => SaveFlashUiState();
+
+            _btnDoFlash.Click += (s, e) => ExecuteFlash(_txtFwFile.Text.Trim().Trim('"'), _txtBaseAddr.Text.Trim(), "FLASH");
+            _btnDoRead.Click += (s, e) => ExecuteReadFlash();
+            _btnDoConvert.Click += (s, e) => ExecuteConvert();
+            _btnDoClone.Click += (s, e) => ExecuteFlash(_txtReadFile.Text.Trim().Trim('"'), _txtReadAddr.Text.Trim(), "CLONE FLASH");
+
+            return g;
+        }
+
+        // ==================== PAGE 2: GPIO PINS ====================
+        private Grid BuildPinsPage()
+        {
+            var g = new Grid();
+            var card = new Border { Style = (Style)Resources["CardStyle"], VerticalAlignment = VerticalAlignment.Top };
+            var stack = new StackPanel();
+            stack.Children.Add(MakeSectionTitle("Live ESP32-C3 SuperMini GPIO Remapping (NVS Persistent)"));
+            _lblPinStatus = new TextBlock { Text = "Click Reload to fetch active pins from ESP32-C3.", Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(0, 6, 0, 12) };
+            stack.Children.Add(_lblPinStatus);
+
+            string[] labels = {
+                "UART 1 TX (Port 8080):", "UART 1 RX (Port 8080):",
+                "SWD nRESET:", "SWD SWCLK:", "SWD SWDIO:",
+                "UART 2 TX (Port 8081):", "UART 2 RX (Port 8081):"
+            };
+            for (int i = 0; i < 7; i++)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+                row.Children.Add(new TextBlock { Text = labels[i], Foreground = Hex("#E2E8F0"), Width = 175, VerticalAlignment = VerticalAlignment.Center });
+                var cb = new ComboBox { Width = 140 };
+                foreach (int gpio in _safeGpios) cb.Items.Add("GPIO " + gpio);
+                cb.SelectedIndex = 0;
+                _pinCombos[i] = cb;
+                row.Children.Add(cb);
+                stack.Children.Add(row);
+            }
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+            var btnReload = new Button { Content = "Reload from C3", Style = (Style)Resources["SecondaryBtn"] };
+            btnReload.Click += (s, e) => LoadPinsFromDeviceAsync();
+            var btnSavePins = new Button { Content = "Save & Reboot C3", Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) };
+            btnSavePins.Click += (s, e) => SavePinsToDevice();
+            btnRow.Children.Add(btnReload);
+            btnRow.Children.Add(btnSavePins);
+            stack.Children.Add(btnRow);
+
+            card.Child = stack;
+            g.Children.Add(card);
+            return g;
+        }
+
+        // ==================== PAGE 3: SETTINGS ====================
+        private Grid BuildSettingsPage()
+        {
+            var g = new Grid();
+            var stack = new StackPanel();
+
+            var cardGen = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
+            var genStack = new StackPanel();
+            genStack.Children.Add(MakeSectionTitle("General & Performance"));
+
+            var langRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 10) };
+            langRow.Children.Add(new TextBlock { Text = "Tray Language:", Foreground = Hex("#E2E8F0"), Width = 140, VerticalAlignment = VerticalAlignment.Center });
+            _cmbLang = new ComboBox { Width = 180 };
+            string[] langNames = { "English (en)", "简体中文 (zh)", "Русский (ru)", "日本語 (ja)", "Deutsch (de)", "Español (es)" };
+            foreach (string ln in langNames) _cmbLang.Items.Add(ln);
+            _cmbLang.SelectionChanged += (s, e) =>
+            {
+                if (_suppressSettingEvents) return;
+                string[] codes = { "en", "zh", "ru", "ja", "de", "es" };
+                if (_cmbLang.SelectedIndex >= 0 && _cmbLang.SelectedIndex < codes.Length)
+                    _app.SwitchLanguage(codes[_cmbLang.SelectedIndex]);
+            };
+            langRow.Children.Add(_cmbLang);
+            genStack.Children.Add(langRow);
+
+            _chkAutoStart = new CheckBox { Content = "Start silently in system tray with Windows", Foreground = Hex("#E2E8F0"), Margin = new Thickness(0, 4, 0, 8) };
+            _chkAutoStart.Checked += (s, e) => { if (!_suppressSettingEvents) _app.ToggleAutoStart(true); };
+            _chkAutoStart.Unchecked += (s, e) => { if (!_suppressSettingEvents) _app.ToggleAutoStart(false); };
+            genStack.Children.Add(_chkAutoStart);
+
+            _chkVendorFast = new CheckBox { Content = "Enable FlashOS Fast Mode (0x88 Vendor Acceleration for Keil)", Foreground = Hex("#E2E8F0"), Margin = new Thickness(0, 0, 0, 4) };
+            _chkVendorFast.Checked += (s, e) => { if (!_suppressSettingEvents) _app.SetVendorFastMode(true); };
+            _chkVendorFast.Unchecked += (s, e) => { if (!_suppressSettingEvents) _app.SetVendorFastMode(false); };
+            genStack.Children.Add(_chkVendorFast);
+
+            cardGen.Child = genStack;
+            stack.Children.Add(cardGen);
+
+            var cardKeil = new Border { Style = (Style)Resources["CardStyle"] };
+            var keilStack = new StackPanel();
+            keilStack.Children.Add(MakeSectionTitle("Keil MDK Integration (Inherit Packs & Patched Driver)"));
+
+            var kRow = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+            kRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+            kRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            kRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            kRow.Children.Add(new TextBlock { Text = "Keil Root Dir:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center });
+            _txtKeilRoot = new TextBox { Style = (Style)Resources["DarkTextBox"], Margin = new Thickness(0, 0, 8, 0) };
+            Grid.SetColumn(_txtKeilRoot, 1);
+            var btnBrowseKeil = new Button { Content = "Browse...", Style = (Style)Resources["SecondaryBtn"] };
+            Grid.SetColumn(btnBrowseKeil, 2);
+            kRow.Children.Add(_txtKeilRoot);
+            kRow.Children.Add(btnBrowseKeil);
+            keilStack.Children.Add(kRow);
+
+            var kBtns = new StackPanel { Orientation = Orientation.Horizontal };
+            var btnSaveKeil = new Button { Content = "Save & Rescan Packs", Style = (Style)Resources["PrimaryBtn"] };
+            var btnInstallDrv = new Button { Content = "Install / Update Patched Keil Driver", Style = (Style)Resources["SuccessBtn"], Margin = new Thickness(10, 0, 0, 0) };
+            kBtns.Children.Add(btnSaveKeil);
+            kBtns.Children.Add(btnInstallDrv);
+            keilStack.Children.Add(kBtns);
+
+            _lblDriverStatus = new TextBlock { Text = "Includes zero-dependency patched elaphureLink.dll (no Autodetect/HW Reset popups).", Foreground = Hex("#94A3B8"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 0) };
+            keilStack.Children.Add(_lblDriverStatus);
+
+            btnBrowseKeil.Click += (s, e) =>
+            {
+                using (var fbd = new WinForms.FolderBrowserDialog())
+                {
+                    fbd.Description = "Select Keil MDK root directory (containing TOOLS.INI)";
+                    if (Directory.Exists(_txtKeilRoot.Text)) fbd.SelectedPath = _txtKeilRoot.Text;
+                    if (fbd.ShowDialog() == WinForms.DialogResult.OK) _txtKeilRoot.Text = fbd.SelectedPath;
+                }
+            };
+            btnSaveKeil.Click += (s, e) =>
+            {
+                string dir = _txtKeilRoot.Text.Trim().Trim('"');
+                if (!string.IsNullOrEmpty(dir) && !File.Exists(System.IO.Path.Combine(dir, "TOOLS.INI")))
+                {
+                    MessageBox.Show("TOOLS.INI not found in:\n" + dir, "Keil Root", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                _app.SetKeilRootDir(dir);
+                PopulatePacksAsync();
+                _lblDriverStatus.Text = "Saved Keil Root & refreshed inherited DFP packs!";
+            };
+            btnInstallDrv.Click += (s, e) =>
+            {
+                string dir = _txtKeilRoot.Text.Trim().Trim('"');
+                _app.InstallKeilDriverTo(dir);
+            };
+
+            cardKeil.Child = keilStack;
+            stack.Children.Add(cardKeil);
+
+            g.Children.Add(stack);
+            return g;
+        }
+
+        private static TextBlock MakeSectionTitle(string text)
+        {
+            return new TextBlock
+            {
+                Text = text,
+                Foreground = Hex("#F8FAFC"),
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold
+            };
+        }
+
+        public void UpdateHeaderStatus(bool connected, string text, string ip)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _statusDot.Fill = connected ? Hex("#10B981") : Hex("#EF4444");
+                _lblHeaderStatus.Text = text;
+                _lblHeaderIp.Text = string.IsNullOrEmpty(ip) ? "" : ("[" + ip + "]");
+                UpdateModeButtons();
+            }));
+        }
+
+        public void SyncFromAppState()
+        {
+            _suppressFlashEvents = true;
+            _suppressSettingEvents = true;
+
+            _txtDashIp.Text = _app.DeviceIp;
+            _txtFwFile.Text = _app.PyocdFile;
+            _txtBaseAddr.Text = string.IsNullOrWhiteSpace(_app.PyocdBaseAddr) ? "0x08000000" : _app.PyocdBaseAddr;
+            _txtReadAddr.Text = string.IsNullOrWhiteSpace(_app.PyocdReadAddr) ? "0x08000000" : _app.PyocdReadAddr;
+            _cmbReadSize.Text = string.IsNullOrWhiteSpace(_app.PyocdReadSize) ? "0x20000 (128 KB)" : _app.PyocdReadSize;
+            _txtReadFile.Text = string.IsNullOrWhiteSpace(_app.PyocdReadFile)
+                ? System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "flash_dump.hex")
+                : _app.PyocdReadFile;
+
+            _txtKeilRoot.Text = _app.KeilRootDir;
+            _chkAutoStart.IsChecked = _app.IsAutoStartEnabled();
+            _chkVendorFast.IsChecked = _app.VendorFastMode;
+            string[] codes = { "en", "zh", "ru", "ja", "de", "es" };
+            int li = Array.IndexOf(codes, I18n.CurrentLang);
+            _cmbLang.SelectedIndex = li >= 0 ? li : 0;
+
+            UpdateBaseAddrUi();
+            UpdateModeButtons();
+
+            _suppressSettingEvents = false;
+            _suppressFlashEvents = false;
+        }
+
+        private void UpdateModeButtons()
+        {
+            bool isPyocd = (_app.WorkMode == "pyocd");
+            _btnModeKeil.Style = (Style)Resources[isPyocd ? "SecondaryBtn" : "PrimaryBtn"];
+            _btnModePyocd.Style = (Style)Resources[isPyocd ? "PrimaryBtn" : "SecondaryBtn"];
+        }
+
+        private void SwitchFlashTab(bool showRead)
+        {
+            _panelFlash.Visibility = showRead ? Visibility.Collapsed : Visibility.Visible;
+            _panelRead.Visibility = showRead ? Visibility.Visible : Visibility.Collapsed;
+            _btnTabFlash.Style = (Style)Resources[showRead ? "SecondaryBtn" : "PrimaryBtn"];
+            _btnTabRead.Style = (Style)Resources[showRead ? "PrimaryBtn" : "SecondaryBtn"];
+        }
+
+        private void UpdateBaseAddrUi()
+        {
+            bool isBin = _txtFwFile.Text.Trim().Trim('"').EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
+            _txtBaseAddr.IsEnabled = isBin;
+            _lblBaseHint.Text = isBin ? "Required for .bin (e.g. 0x08020000)" : "Auto from .hex/.elf (.bin only)";
+        }
+
+        private string GetSelectedPackPath()
+        {
+            int idx = _cmbPack.SelectedIndex;
+            if (idx >= 0 && idx < _packPaths.Count && _cmbPack.Text == _packLabels[idx])
+                return _packPaths[idx];
+            string txt = _cmbPack.Text.Trim().Trim('"');
+            return txt.StartsWith("(") ? "" : txt;
+        }
+
+        private void SaveFlashUiState()
+        {
+            if (_suppressFlashEvents) return;
+            _app.UpdatePyocdConfig(
+                _txtFwFile.Text.Trim().Trim('"'),
+                GetSelectedPackPath(),
+                _cmbTarget.Text.Trim(),
+                _txtBaseAddr.Text.Trim(),
+                _txtReadAddr.Text.Trim(),
+                _cmbReadSize.Text.Trim(),
+                _txtReadFile.Text.Trim().Trim('"'));
+        }
+
+        private void SelectCustomPack(string path)
+        {
+            int idx = _packPaths.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            _suppressFlashEvents = true;
+            if (idx < 0)
+            {
+                string lbl = System.IO.Path.GetFileName(path);
+                _packLabels.Add(lbl);
+                _packPaths.Add(path);
+                _cmbPack.Items.Add(lbl);
+                idx = _packPaths.Count - 1;
+            }
+            _cmbPack.SelectedIndex = idx;
+            _suppressFlashEvents = false;
+            SaveFlashUiState();
+            LoadTargetsForPackAsync(path, false);
+        }
+
+        private void PopulatePacksAsync()
+        {
+            string keilDir = _app.KeilRootDir;
+            Task.Run(() =>
+            {
+                var scanned = (!string.IsNullOrWhiteSpace(keilDir) && Directory.Exists(keilDir))
+                    ? _app.RunPyocdHelper(string.Format("scan-keil \"{0}\"", keilDir))
+                    : new List<string>();
+
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _suppressFlashEvents = true;
+                    _packLabels.Clear();
+                    _packPaths.Clear();
+                    _cmbPack.Items.Clear();
+
+                    _packLabels.Add("(Built-in pyOCD Targets)");
+                    _packPaths.Add("");
+                    _cmbPack.Items.Add(_packLabels[0]);
+
+                    foreach (string line in scanned)
+                    {
+                        string[] parts = line.Split(new[] { '|' }, 2);
+                        if (parts.Length == 2)
+                        {
+                            string lbl = "[Keil] " + parts[0];
+                            _packLabels.Add(lbl);
+                            _packPaths.Add(parts[1]);
+                            _cmbPack.Items.Add(lbl);
+                        }
+                    }
+
+                    int selIdx = 0;
+                    if (!string.IsNullOrWhiteSpace(_app.PyocdPack))
+                    {
+                        int found = _packPaths.FindIndex(p => string.Equals(p, _app.PyocdPack, StringComparison.OrdinalIgnoreCase));
+                        if (found >= 0) selIdx = found;
+                        else
+                        {
+                            string lbl = System.IO.Path.GetFileName(_app.PyocdPack);
+                            _packLabels.Add(lbl);
+                            _packPaths.Add(_app.PyocdPack);
+                            _cmbPack.Items.Add(lbl);
+                            selIdx = _packPaths.Count - 1;
+                        }
+                    }
+                    _cmbPack.SelectedIndex = selIdx;
+                    _suppressFlashEvents = false;
+                    LoadTargetsForPackAsync(_packPaths[selIdx], true);
+                }));
+            });
+        }
+
+        private void LoadTargetsForPackAsync(string packPath, bool keepSavedTarget)
+        {
+            string[] builtin = { "stm32h743xx", "stm32h750xx", "stm32f407vg", "stm32f103rc", "stm32g431cb", "stm32f429zi", "cortex_m" };
+            if (string.IsNullOrWhiteSpace(packPath))
+            {
+                _suppressFlashEvents = true;
+                _cmbTarget.Items.Clear();
+                foreach (string b in builtin) _cmbTarget.Items.Add(b);
+                _lblPackInfo.Text = "Built-in targets";
+                if (keepSavedTarget && !string.IsNullOrWhiteSpace(_app.PyocdTarget))
+                    _cmbTarget.Text = _app.PyocdTarget;
+                else
+                    _cmbTarget.SelectedIndex = 0;
+                _suppressFlashEvents = false;
+                return;
+            }
+
+            _lblPackInfo.Text = "Loading MCUs...";
+            _cmbTarget.IsEnabled = false;
+            Task.Run(() =>
+            {
+                var devs = _app.RunPyocdHelper(string.Format("list-pack \"{0}\"", packPath));
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _suppressFlashEvents = true;
+                    _cmbTarget.Items.Clear();
+                    if (devs.Count > 0)
+                    {
+                        foreach (string d in devs) _cmbTarget.Items.Add(d);
+                        _lblPackInfo.Text = devs.Count + " MCU(s)";
+                        if (keepSavedTarget && devs.Contains(_app.PyocdTarget))
+                            _cmbTarget.Text = _app.PyocdTarget;
+                        else
+                            _cmbTarget.SelectedIndex = 0;
+                    }
+                    else
+                    {
+                        foreach (string b in builtin) _cmbTarget.Items.Add(b);
+                        _lblPackInfo.Text = "No devices found";
+                    }
+                    _cmbTarget.IsEnabled = true;
+                    _suppressFlashEvents = false;
+                    SaveFlashUiState();
+                }));
+            });
+        }
+
+        private void SetFlashBusy(bool busy)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _btnDoFlash.IsEnabled = !busy;
+                _btnDoRead.IsEnabled = !busy;
+                _btnDoConvert.IsEnabled = !busy;
+                _btnDoClone.IsEnabled = !busy;
+            }));
+        }
+
+        private void AppendLog(string line)
+        {
+            if (line.StartsWith("PROGRESS:"))
+            {
+                int pct;
+                if (int.TryParse(line.Substring(9).Trim(), out pct))
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        int v = Math.Max(0, Math.Min(100, pct));
+                        _progressBar.Value = v;
+                        _lblPct.Text = v + "%";
+                    }));
+                }
+                return;
+            }
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _txtLog.AppendText(line + "\r\n");
+                _txtLog.ScrollToEnd();
+            }));
+        }
+
+        private void RunPyocdAction(string pyArgs, string banner, bool needsTargetBus)
+        {
+            SetFlashBusy(true);
+            _progressBar.Value = 0;
+            _lblPct.Text = "0%";
+            _txtLog.Clear();
+            _app.RunPyocdTask(pyArgs, banner, needsTargetBus, AppendLog, () => SetFlashBusy(false));
+        }
+
+        private string GetPackArg()
+        {
+            string pk = GetSelectedPackPath();
+            if (!string.IsNullOrWhiteSpace(pk) && (File.Exists(pk) || Directory.Exists(pk)))
+                return string.Format(" --pack \"{0}\"", pk);
+            return "";
+        }
+
+        private void ExecuteFlash(string fw, string baseAddrStr, string banner)
+        {
+            SaveFlashUiState();
+            if (!File.Exists(fw))
+            {
+                MessageBox.Show("Firmware file not found:\n" + fw, banner, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "cortex_m" : _cmbTarget.Text.Trim();
+            string baseArg = "";
+            if (fw.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+            {
+                uint addr;
+                if (!TrayApp.TryParseHexOrDec(baseAddrStr, out addr))
+                {
+                    MessageBox.Show("Invalid .bin start address: " + baseAddrStr + "\nExample: 0x08020000", banner, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                baseArg = string.Format(" --base-address 0x{0:X8}", addr);
+            }
+            string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
+            string pyArgs = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}{4}{5}",
+                script, fw, _app.DeviceIp, tgt, baseArg, GetPackArg());
+            RunPyocdAction(pyArgs, banner, true);
+        }
+
+        private void ExecuteReadFlash()
+        {
+            SaveFlashUiState();
+            string outFile = _txtReadFile.Text.Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(outFile))
+            {
+                MessageBox.Show("Please specify an output .hex or .bin file.", "Read Flash", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            uint startAddr, readSize;
+            if (!TrayApp.TryParseHexOrDec(_txtReadAddr.Text, out startAddr))
+            {
+                MessageBox.Show("Invalid Start Addr: " + _txtReadAddr.Text, "Read Flash", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (!TrayApp.TryParseHexOrDec(_cmbReadSize.Text, out readSize) || readSize == 0)
+            {
+                MessageBox.Show("Invalid Size: " + _cmbReadSize.Text, "Read Flash", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "cortex_m" : _cmbTarget.Text.Trim();
+            string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
+            string pyArgs = string.Format("-u \"{0}\" read \"{1}\" --ip {2} -t {3} --addr 0x{4:X8} --size 0x{5:X}{6}",
+                script, outFile, _app.DeviceIp, tgt, startAddr, readSize, GetPackArg());
+            RunPyocdAction(pyArgs, "READ FLASH", true);
+        }
+
+        private void ExecuteConvert()
+        {
+            SaveFlashUiState();
+            string inFile = _txtReadFile.Text.Trim().Trim('"');
+            if (!File.Exists(inFile))
+            {
+                MessageBox.Show("Please Read Flash first (file not found):\n" + inFile, "Export", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            bool inIsHex = inFile.EndsWith(".hex", StringComparison.OrdinalIgnoreCase);
+            using (var sfd = new WinForms.SaveFileDialog())
+            {
+                sfd.Filter = inIsHex ? "Raw Binary (*.bin)|*.bin|Intel HEX (*.hex)|*.hex"
+                                     : "Intel HEX (*.hex)|*.hex|Raw Binary (*.bin)|*.bin";
+                sfd.FileName = System.IO.Path.ChangeExtension(System.IO.Path.GetFileName(inFile), inIsHex ? ".bin" : ".hex");
+                sfd.InitialDirectory = System.IO.Path.GetDirectoryName(inFile);
+                if (sfd.ShowDialog() != WinForms.DialogResult.OK) return;
+
+                uint baseAddr = 0x08000000;
+                TrayApp.TryParseHexOrDec(_txtReadAddr.Text, out baseAddr);
+                string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
+                string pyArgs = string.Format("-u \"{0}\" convert \"{1}\" \"{2}\" --base-address 0x{3:X8}",
+                    script, inFile, sfd.FileName, baseAddr);
+                RunPyocdAction(pyArgs, "EXPORT", false);
+            }
+        }
+
+        private void LoadPinsFromDeviceAsync()
+        {
+            _lblPinStatus.Text = "Reading active pins from " + _app.DeviceIp + "...";
+            Task.Run(() =>
+            {
+                int[] vals;
+                string err;
+                bool ok = _app.FetchPinsFromDevice(out vals, out err);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!ok)
+                    {
+                        _lblPinStatus.Text = "Read failed: " + err;
+                        return;
+                    }
+                    for (int i = 0; i < 7; i++)
+                    {
+                        int idx = Array.IndexOf(_safeGpios, vals[i]);
+                        if (idx >= 0) _pinCombos[i].SelectedIndex = idx;
+                    }
+                    _lblPinStatus.Text = "Loaded live GPIO pins from " + _app.DeviceIp;
+                }));
+            });
+        }
+
+        private void SavePinsToDevice()
+        {
+            int[] chosen = new int[7];
+            var seen = new HashSet<int>();
+            for (int i = 0; i < 7; i++)
+            {
+                int gpio = _safeGpios[_pinCombos[i].SelectedIndex];
+                if (!seen.Add(gpio))
+                {
+                    MessageBox.Show("Pin conflict: GPIO " + gpio + " assigned to multiple functions!", "GPIO Pins", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                chosen[i] = gpio;
+            }
+            _lblPinStatus.Text = "Saving pins & rebooting ESP32-C3...";
+            Task.Run(() =>
+            {
+                string err;
+                bool ok = _app.SavePinsToDevice(chosen, out err);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _lblPinStatus.Text = ok ? "Saved! ESP32-C3 is rebooting with new pins..." : ("Save failed: " + err);
+                }));
+            });
+        }
+    }
+}
