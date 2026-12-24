@@ -421,14 +421,27 @@ def main():
                     tag = "ERASE_PROGRESS" if state["phase"] == "ERASE" else "PROG_PROGRESS"
                     print(f"{tag}:{val}", flush=True)
 
-            programmer = FileProgrammer(
-                session,
-                progress=on_progress,
-                chip_erase="chip" if args.chip_erase else "sector",
-                smart_flash=True,
-                trust_crc=False,
-            )
-            programmer.program(args.file, base_address=args.base_address)
+            def do_program(use_smart: bool):
+                state["phase"] = "ERASE"
+                state["last"] = -1
+                programmer = FileProgrammer(
+                    session,
+                    progress=on_progress,
+                    chip_erase="chip" if args.chip_erase else "sector",
+                    smart_flash=use_smart,
+                    trust_crc=False,
+                )
+                programmer.program(args.file, base_address=args.base_address)
+
+            try:
+                do_program(True)
+            except Exception as e:
+                if "TransferFaultError" in type(e).__name__ or "FAULT ACK" in str(e):
+                    print("[C3-pyOCD] Detected Flash read FAULT (e.g. STM32H7 ECC error on half-written sector).", flush=True)
+                    print("[C3-pyOCD] Retrying with direct sector erase (smart_flash=False)...", flush=True)
+                    do_program(False)
+                else:
+                    raise
             if not args.no_reset:
                 print("[C3-pyOCD] Resetting target...", flush=True)
                 target.reset()
