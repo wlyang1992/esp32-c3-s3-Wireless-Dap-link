@@ -401,13 +401,18 @@ def main():
                 print(f"[ERROR] File not found: {args.file}", file=sys.stderr)
                 sys.exit(1)
             print(f"[C3-pyOCD] Flashing {args.file} ...", flush=True)
-            last_pct = [-1]
+            state = {"phase": "ERASE", "last": -1}
 
             def on_progress(pct: float):
                 val = int(max(0.0, min(1.0, pct)) * 100)
-                if val != last_pct[0]:
-                    last_pct[0] = val
-                    print(f"PROGRESS:{val}", flush=True)
+                if state["phase"] == "ERASE" and state["last"] > 0 and val < state["last"]:
+                    print("ERASE_PROGRESS:100", flush=True)
+                    state["phase"] = "PROG"
+                    state["last"] = -1
+                if val != state["last"]:
+                    state["last"] = val
+                    tag = "ERASE_PROGRESS" if state["phase"] == "ERASE" else "PROG_PROGRESS"
+                    print(f"{tag}:{val}", flush=True)
 
             programmer = FileProgrammer(
                 session,
@@ -420,7 +425,8 @@ def main():
             if not args.no_reset:
                 print("[C3-pyOCD] Resetting target...", flush=True)
                 target.reset()
-            print("PROGRESS:100", flush=True)
+            print("ERASE_PROGRESS:100", flush=True)
+            print("PROG_PROGRESS:100", flush=True)
             print("[C3-pyOCD] Flash complete!", flush=True)
             return
 
@@ -444,7 +450,7 @@ def main():
                 pct = int((offset * 100) / total)
                 if pct != last_pct:
                     last_pct = pct
-                    print(f"PROGRESS:{pct}", flush=True)
+                    print(f"PROG_PROGRESS:{pct}", flush=True)
             out_dir = os.path.dirname(os.path.abspath(args.out_file))
             if out_dir and not os.path.exists(out_dir):
                 os.makedirs(out_dir, exist_ok=True)
@@ -455,7 +461,7 @@ def main():
             else:
                 with open(args.out_file, "wb") as f:
                     f.write(buf)
-            print("PROGRESS:100", flush=True)
+            print("PROG_PROGRESS:100", flush=True)
             print(f"[C3-pyOCD] Read complete! Saved {len(buf)} bytes -> {args.out_file}", flush=True)
             return
 

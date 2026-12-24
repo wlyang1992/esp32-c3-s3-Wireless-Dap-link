@@ -60,8 +60,10 @@ namespace C3DAPLinkTray
         private ComboBox _cmbReadSize;
         private TextBox _txtReadFile;
         private TextBox _txtLog;
-        private ProgressBar _progressBar;
-        private TextBlock _lblPct;
+        private ProgressBar _pbErase;
+        private TextBlock _lblErasePct;
+        private ProgressBar _pbProg;
+        private TextBlock _lblProgPct;
         private Button _btnDoFlash;
         private Button _btnDoRead;
         private Button _btnDoConvert;
@@ -428,6 +430,28 @@ namespace C3DAPLinkTray
                                 <LinearGradientBrush StartPoint='0,0' EndPoint='1,0'>
                                     <GradientStop Color='#3B82F6' Offset='0'/>
                                     <GradientStop Color='#10B981' Offset='1'/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key='EraseProgress' TargetType='ProgressBar'>
+        <Setter Property='Height' Value='10'/>
+        <Setter Property='Background' Value='#0F172A'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='ProgressBar'>
+                    <Grid>
+                        <Border x:Name='PART_Track' Background='{TemplateBinding Background}' CornerRadius='5' BorderBrush='#26334D' BorderThickness='1'/>
+                        <Border x:Name='PART_Indicator' HorizontalAlignment='Left' CornerRadius='5'>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint='0,0' EndPoint='1,0'>
+                                    <GradientStop Color='#F59E0B' Offset='0'/>
+                                    <GradientStop Color='#F97316' Offset='1'/>
                                 </LinearGradientBrush>
                             </Border.Background>
                         </Border>
@@ -896,15 +920,35 @@ namespace C3DAPLinkTray
             Grid.SetRow(_txtLog, 2);
             g.Children.Add(_txtLog);
 
-            // Progress Bar
+            // Dual Progress Bars: Erase + Program/Read
             var progGrid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
-            _progressBar = new ProgressBar { Style = (Style)Resources["ModernProgress"], Minimum = 0, Maximum = 100, Value = 0 };
-            _lblPct = new TextBlock { Text = "0%", Foreground = Hex("#60A5FA"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(_lblPct, 1);
-            progGrid.Children.Add(_progressBar);
-            progGrid.Children.Add(_lblPct);
+            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            progGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+
+            var lblErase = new TextBlock { Text = "Erase:", Foreground = Hex("#F59E0B"), FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            _pbErase = new ProgressBar { Style = (Style)Resources["EraseProgress"], Minimum = 0, Maximum = 100, Value = 0 };
+            _lblErasePct = new TextBlock { Text = "0%", Foreground = Hex("#F59E0B"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_pbErase, 1);
+            Grid.SetColumn(_lblErasePct, 2);
+
+            var lblProg = new TextBlock { Text = "Program:", Foreground = Hex("#60A5FA"), FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            _pbProg = new ProgressBar { Style = (Style)Resources["ModernProgress"], Minimum = 0, Maximum = 100, Value = 0 };
+            _lblProgPct = new TextBlock { Text = "0%", Foreground = Hex("#60A5FA"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(lblProg, 4);
+            Grid.SetColumn(_pbProg, 5);
+            Grid.SetColumn(_lblProgPct, 6);
+
+            progGrid.Children.Add(lblErase);
+            progGrid.Children.Add(_pbErase);
+            progGrid.Children.Add(_lblErasePct);
+            progGrid.Children.Add(lblProg);
+            progGrid.Children.Add(_pbProg);
+            progGrid.Children.Add(_lblProgPct);
             Grid.SetRow(progGrid, 3);
             g.Children.Add(progGrid);
 
@@ -1335,16 +1379,31 @@ namespace C3DAPLinkTray
 
         private void AppendLog(string line)
         {
-            if (line.StartsWith("PROGRESS:"))
+            if (line.StartsWith("ERASE_PROGRESS:"))
             {
                 int pct;
-                if (int.TryParse(line.Substring(9).Trim(), out pct))
+                if (int.TryParse(line.Substring(15).Trim(), out pct))
                 {
                     Dispatcher.BeginInvoke(new Action(() =>
                     {
                         int v = Math.Max(0, Math.Min(100, pct));
-                        _progressBar.Value = v;
-                        _lblPct.Text = v + "%";
+                        _pbErase.Value = v;
+                        _lblErasePct.Text = v + "%";
+                    }));
+                }
+                return;
+            }
+            if (line.StartsWith("PROG_PROGRESS:") || line.StartsWith("PROGRESS:"))
+            {
+                int idx = line.IndexOf(':');
+                int pct;
+                if (idx >= 0 && int.TryParse(line.Substring(idx + 1).Trim(), out pct))
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        int v = Math.Max(0, Math.Min(100, pct));
+                        _pbProg.Value = v;
+                        _lblProgPct.Text = v + "%";
                     }));
                 }
                 return;
@@ -1359,8 +1418,10 @@ namespace C3DAPLinkTray
         private void RunPyocdAction(string pyArgs, string banner, bool needsTargetBus)
         {
             SetFlashBusy(true);
-            _progressBar.Value = 0;
-            _lblPct.Text = "0%";
+            _pbErase.Value = 0;
+            _lblErasePct.Text = "0%";
+            _pbProg.Value = 0;
+            _lblProgPct.Text = "0%";
             _txtLog.Clear();
             _app.RunPyocdTask(pyArgs, banner, needsTargetBus, AppendLog, () => SetFlashBusy(false));
         }
