@@ -407,6 +407,24 @@ def main():
             if not os.path.exists(args.file):
                 print(f"[ERROR] File not found: {args.file}", file=sys.stderr)
                 sys.exit(1)
+            print("[C3-pyOCD] Resetting & halting target before flash (clears MPU/Cache)...", flush=True)
+            try:
+                target.reset_and_halt()
+            except Exception as e:
+                print(f"[C3-pyOCD] Note: reset_and_halt skipped ({e}), halting core...", flush=True)
+                target.halt()
+
+            if "stm32h7" in args.target.lower():
+                try:
+                    optsr = target.read32(0x5200201C)
+                    rdp = (optsr >> 8) & 0xFF
+                    if rdp != 0xAA:
+                        print(f"[ERROR] STM32H7 Read-Out Protection is ENABLED (OPTSR=0x{optsr:08X}, RDP=0x{rdp:02X} != 0xAA)!", flush=True)
+                        print("[ERROR] Flash cannot be read or programmed while RDP Level 1 is active.", flush=True)
+                        sys.exit(2)
+                except Exception:
+                    pass
+
             print(f"[C3-pyOCD] Flashing {args.file} ...", flush=True)
             state = {"phase": "ERASE", "last": -1}
 
