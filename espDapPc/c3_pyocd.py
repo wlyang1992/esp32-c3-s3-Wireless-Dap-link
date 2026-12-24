@@ -313,6 +313,315 @@ def boost_flash_page_size(target):
     return has_analyzer
 
 
+def load_firmware_segments(file_path: str, base_address=None):
+    """Parse .hex / .bin / .elf / .axf into sorted, merged [(start_addr, bytes), ...]."""
+    ext = os.path.splitext(file_path)[1].lower()
+    segs = []
+    if ext == ".hex":
+        from intelhex import IntelHex
+        ih = IntelHex()
+        ih.loadhex(file_path)
+        for s, e in ih.segments():
+            if e > s:
+                segs.append((s, bytes(ih.tobinarray(start=s, end=e - 1))))
+    elif ext == ".bin":
+        with open(file_path, "rb") as f:
+            data = f.read()
+        addr = base_address if base_address is not None else 0x08000000
+        if data:
+            segs.append((addr, data))
+    else:
+        from elftools.elf.elffile import ELFFile
+        with open(file_path, "rb") as f:
+            elf = ELFFile(f)
+            for seg in elf.iter_segments():
+                if seg["p_type"] == "PT_LOAD" and seg["p_filesz"] > 0:
+                    segs.append((int(seg["p_paddr"]), seg.data()))
+
+    segs.sort(key=lambda x: x[0])
+    merged = []
+    for addr, data in segs:
+        if merged and merged[-1][0] + len(merged[-1][1]) == addr:
+            merged[-1] = (merged[-1][0], merged[-1][1] + data)
+        else:
+            merged.append((addr, data))
+    return merged
+
+
+class Vendor0x88Client:
+    """ESP32-C3 elaphureLink 0x88 FlashOS high-speed streaming protocol client."""
+
+    EL_CAPABILITY = 0x00
+    EL_VENDOR_SCOPE_ENTER = 0x02
+    EL_VENDOR_SCOPE_EXIT = 0x03
+    EL_FLASHOS_LOAD_ALGORITHM = 0x04
+    EL_FLASHOS_EXECUTE_FUNCTION = 0x05
+    EL_FLASHOS_ERASE_SECTOR = 0x06
+    EL_FLASHOS_PROGRAM_PAGE = 0x07
+    EL_OUTSTANDING_CONFIGURE = 0x08
+
+    def __init__(self, iface: ElaphureTCPInterface):
+        self._iface = iface
+
+    def send(self, cmd_type: int, payload: bytes = b""):
+        hdr = bytes([0x88, cmd_type, (len(payload) >> 8) & 0xFF, len(payload) & 0xFF])
+        self._iface._sock.sendall(hdr + payload)
+
+    def recv(self):
+        hdr = self._iface._recv_exact(4)
+        if hdr[0] != 0x88:
+            raise RuntimeError(f"Unexpected 0x88 response prefix: {hdr.hex()}")
+        status = hdr[1]
+        rlen = (hdr[2] << 8) | hdr[3]
+        body = self._iface._recv_exact(rlen) if rlen else b""
+        return status, body
+
+    def call(self, cmd_type: int, payload: bytes = b""):
+        self.send(cmd_type, payload)
+        status, body = self.recv()
+        if status != 0:
+            raise RuntimeError(f"ESP32-C3 0x88 cmd 0x{cmd_type:02X} failed (status={status})")
+        return body
+
+    def is_supported(self) -> bool:
+        try:
+            body = self.call(self.EL_CAPABILITY, b"\x00")
+            # Expect [0x00, 0xFF, 0x80] (all cmds 0..8 supported)
+            return len(body) >= 3 and body[1] == 0xFF
+        except Exception:
+            return False
+
+
+def flash_via_vendor_0x88(session, target, file_path: str, base_address=None, chip_erase: bool = False) -> bool:
+    """Use ESP32-C3 0x88 FlashOS streaming (same engine as Keil ~100 KB/s).
+    Returns True if completed via 0x88, False to fall back to standard pyOCD."""
+    dap_link = session.probe._link
+    iface = dap_link._interface
+    if not isinstance(iface, ElaphureTCPInterface):
+        return False
+
+    segments = load_firmware_segments(file_path, base_address)
+    if not segments:
+        return False
+
+    # Map firmware segments to Flash regions (splitting across bank boundaries like STM32H7 Bank1/Bank2)
+    region_jobs = []  # [(region, [(addr, bytes), ...])]
+    region_map = {}
+    for seg_addr, seg_data in segments:
+        pos = 0
+        while pos < len(seg_data):
+            cur_addr = seg_addr + pos
+            region = target.memory_map.get_region_for_address(cur_addr)
+            if region is None or not region.is_flash:
+                return False
+            fl = getattr(region, "flash", None)
+            if fl is None or not getattr(fl, "flash_algo", None):
+                return False
+            algo = fl.flash_algo
+            if (algo.get("pc_erase_sector", 0xFFFFFFFF) == 0xFFFFFFFF or
+                    algo.get("pc_program_page", 0xFFFFFFFF) == 0xFFFFFFFF or
+                    not fl.page_buffers):
+                return False
+            take = min(len(seg_data) - pos, (region.end + 1) - cur_addr)
+            if region not in region_map:
+                region_map[region] = []
+                region_jobs.append((region, region_map[region]))
+            region_map[region].append((cur_addr, seg_data[pos:pos + take]))
+            pos += take
+
+    # Flush any queued CMSIS-DAP packets before taking over TCP socket for 0x88
+    dap_link.flush()
+    vc = Vendor0x88Client(iface)
+    if not vc.is_supported():
+        return False
+
+    # Pre-calculate total sectors & total bytes for smooth progress bars
+    all_region_sectors = []
+    total_sectors = 0
+    total_bytes = 0
+    for region, chunks in region_jobs:
+        fl = region.flash
+        seen_secs = {}
+        for c_addr, c_data in chunks:
+            total_bytes += len(c_data)
+            a = c_addr
+            end = c_addr + len(c_data)
+            while a < end:
+                si = fl.get_sector_info(a)
+                if si is None:
+                    return False
+                seen_secs[si.base_addr] = si.size
+                a = si.base_addr + si.size
+        secs = sorted(seen_secs.items())
+        all_region_sectors.append(secs)
+        total_sectors += len(secs)
+
+    print(
+        f"[C3-pyOCD] ESP32-C3 0x88 FlashOS Turbo ENABLED! "
+        f"({total_bytes / 1024.0:.1f} KB, {total_sectors} sector(s), 4x TCP pipeline)",
+        flush=True,
+    )
+    t_start = time.time()
+    erased_count = 0
+    programmed_bytes = 0
+    last_erase_pct = -1
+    last_prog_pct = -1
+
+    for (region, chunks), secs in zip(region_jobs, all_region_sectors):
+        fl = region.flash
+        algo = fl.flash_algo
+        ins = algo["instructions"]
+        algo_bytes = struct.pack(f"<{len(ins)}I", *ins)
+        load_addr = algo["load_address"]
+        break_ptr = load_addr + 1
+        sp = fl.begin_stack
+        sb = fl.static_base
+        pc_init = algo["pc_init"] & ~1
+        pc_uninit = algo["pc_unInit"] & ~1
+        pc_erase_sec = algo["pc_erase_sector"] & ~1
+        pc_erase_all = algo.get("pc_eraseAll", 0xFFFFFFFF)
+        pc_prog_page = algo["pc_program_page"] & ~1
+        ram_buf = fl.page_buffers[0]
+        min_prog = max(32, algo.get("min_program_length", 1024))
+        page_sz = max(min_prog, fl.get_page_info(region.start).size)
+
+        vc.call(vc.EL_VENDOR_SCOPE_ENTER)
+        try:
+            # Enable 4-packet outstanding window on ESP32-C3
+            resp_win = vc.call(vc.EL_OUTSTANDING_CONFIGURE, struct.pack("<H", 4))
+            window = struct.unpack_from("<H", resp_win, 1)[0] if len(resp_win) >= 3 else 4
+            window = max(1, min(window, 4))
+
+            # 1. Load FlashOS algorithm into target RAM
+            desc = struct.pack(
+                "<IIIIIIIBBBB",
+                break_ptr, sp, sb, pc_prog_page, 0, pc_erase_sec, ram_buf, 0xFF, 0, 0, 0
+            )
+            off = 0
+            first = True
+            while off < len(algo_bytes) or first:
+                max_chunk = 1280 if not first else 1240
+                part = algo_bytes[off:off + max_chunk]
+                is_last = (off + len(part)) >= len(algo_bytes)
+                flags = (0x80 if first else 0) | (0x40 if is_last else 0)
+                payload = struct.pack("<II", flags, load_addr + off) + (desc if first else b"") + part
+                vc.call(vc.EL_FLASHOS_LOAD_ALGORITHM, payload)
+                off += len(part)
+                first = False
+
+            def exec_fn(pc, r0=0, r1=0, r2=0, r3=0):
+                if pc == 0xFFFFFFFF or pc == 0xFFFFFFFE:
+                    return
+                vc.call(
+                    vc.EL_FLASHOS_EXECUTE_FUNCTION,
+                    struct.pack("<IIIIIIII", r0, r1, r2, r3, pc & ~1, sb, sp, break_ptr),
+                )
+
+            # 2. Erase phase (Init fnc=1 -> EraseSector / EraseChip -> UnInit fnc=1)
+            exec_fn(pc_init, region.start, 0, 1, 0)
+            if chip_erase and pc_erase_all != 0xFFFFFFFF:
+                exec_fn(pc_erase_all)
+                erased_count += len(secs)
+                print("ERASE_PROGRESS:100", flush=True)
+            else:
+                for sec_addr, sec_size in secs:
+                    vc.call(vc.EL_FLASHOS_ERASE_SECTOR, struct.pack("<II", sec_addr, sec_size))
+                    erased_count += 1
+                    pct = int((erased_count * 100) / max(1, total_sectors))
+                    if pct != last_erase_pct:
+                        last_erase_pct = pct
+                        print(f"ERASE_PROGRESS:{pct}", flush=True)
+            exec_fn(pc_uninit, 1, 0, 0, 0)
+
+            # 3. Program phase (Init fnc=2 -> Pipelined 0x07 ProgramPage -> UnInit fnc=2)
+            t_prog0 = time.time()
+            exec_fn(pc_init, region.start, 0, 2, 0)
+
+            # Build min_prog-aligned pages up to page_sz
+            pages = []
+            for c_addr, c_data in chunks:
+                p_off = 0
+                while p_off < len(c_data):
+                    addr = c_addr + p_off
+                    aligned_addr = (addr // min_prog) * min_prog
+                    lead = addr - aligned_addr
+                    # Align end to page_sz boundary
+                    next_boundary = ((aligned_addr // page_sz) + 1) * page_sz
+                    max_data = (next_boundary - aligned_addr) - lead
+                    take = min(len(c_data) - p_off, max_data)
+                    raw = (b"\xFF" * lead) + c_data[p_off:p_off + take]
+                    rem = len(raw) % min_prog
+                    if rem:
+                        raw += b"\xFF" * (min_prog - rem)
+                    pages.append((aligned_addr, raw, take))
+                    p_off += take
+
+            in_flight = 0
+            pending_bytes_q = deque()
+
+            def drain_one():
+                nonlocal in_flight, programmed_bytes, last_prog_pct
+                st, _ = vc.recv()
+                in_flight -= 1
+                done_b = pending_bytes_q.popleft()
+                if st != 0:
+                    raise RuntimeError("ESP32-C3 0x88 ProgramPage failed!")
+                if done_b:
+                    programmed_bytes += done_b
+                    pct = min(100, int((programmed_bytes * 100) / max(1, total_bytes)))
+                    if pct != last_prog_pct:
+                        last_prog_pct = pct
+                        print(f"PROG_PROGRESS:{pct}", flush=True)
+
+            CHUNK_MAX = 1360
+            for p_addr, p_bytes, real_len in pages:
+                pos = 0
+                plen = len(p_bytes)
+                while pos < plen:
+                    if in_flight >= window:
+                        drain_one()
+                    part = p_bytes[pos:pos + CHUNK_MAX]
+                    is_last = (pos + len(part)) >= plen
+                    if is_last:
+                        payload = b"\x80" + struct.pack("<II", p_addr, plen) + part
+                        vc.send(vc.EL_FLASHOS_PROGRAM_PAGE, payload)
+                        pending_bytes_q.append(real_len)
+                    else:
+                        payload = b"\x00" + part
+                        vc.send(vc.EL_FLASHOS_PROGRAM_PAGE, payload)
+                        pending_bytes_q.append(0)
+                    in_flight += 1
+                    pos += len(part)
+
+            while in_flight > 0:
+                drain_one()
+
+            exec_fn(pc_uninit, 2, 0, 0, 0)
+            prog_dt = max(0.01, time.time() - t_prog0)
+            print(
+                f"[C3-pyOCD] {region.name} programmed via 0x88 in {prog_dt:.2f}s "
+                f"({(sum(len(d) for _, d in chunks) / 1024.0) / prog_dt:.1f} KB/s)",
+                flush=True,
+            )
+        finally:
+            try:
+                vc.call(vc.EL_VENDOR_SCOPE_EXIT)
+            except Exception:
+                pass
+
+    # Reset pyOCD's cached DP_SELECT / AP_CSW since C3 0x88 modified them directly over SWD
+    if hasattr(target.dp, "_select"):
+        target.dp._select = -1
+    if hasattr(target.dp, "aps"):
+        for ap in target.dp.aps.values():
+            if hasattr(ap, "_csw"):
+                ap._csw = -1
+
+    total_dt = time.time() - t_start
+    print(f"[C3-pyOCD] 0x88 FlashOS total time: {total_dt:.2f}s", flush=True)
+    return True
+
+
 def open_session(args) -> Session:
     iface = ElaphureTCPInterface(args.ip, args.port_dap)
     dap = DAPAccessCMSISDAP(iface.serial_number, interface=iface)
@@ -594,43 +903,54 @@ def main():
                     pass
 
             has_analyzer = boost_flash_page_size(target)
-            if not has_analyzer:
-                print("[C3-pyOCD] Pack has no on-chip CRC analyzer -> skipping slow Wi-Fi pre-read (direct sector erase).", flush=True)
             print(f"[C3-pyOCD] Flashing {args.file} ...", flush=True)
-            state = {"phase": "ERASE", "last": -1}
 
-            def on_progress(pct: float):
-                val = int(max(0.0, min(1.0, pct)) * 100)
-                if state["phase"] == "ERASE" and state["last"] > 0 and val < state["last"]:
-                    print("ERASE_PROGRESS:100", flush=True)
-                    state["phase"] = "PROG"
-                    state["last"] = -1
-                if val != state["last"]:
-                    state["last"] = val
-                    tag = "ERASE_PROGRESS" if state["phase"] == "ERASE" else "PROG_PROGRESS"
-                    print(f"{tag}:{val}", flush=True)
-
-            def do_program(use_smart: bool):
-                state["phase"] = "ERASE"
-                state["last"] = -1
-                programmer = FileProgrammer(
-                    session,
-                    progress=on_progress,
-                    chip_erase="chip" if args.chip_erase else "sector",
-                    smart_flash=use_smart,
-                    trust_crc=False,
-                )
-                programmer.program(args.file, base_address=args.base_address)
-
+            used_0x88 = False
             try:
-                do_program(has_analyzer)
+                used_0x88 = flash_via_vendor_0x88(
+                    session, target, args.file, args.base_address, args.chip_erase
+                )
             except Exception as e:
-                if has_analyzer and ("TransferFaultError" in type(e).__name__ or "FAULT ACK" in str(e)):
-                    print("[C3-pyOCD] Detected Flash read FAULT (e.g. STM32H7 ECC error on half-written sector).", flush=True)
-                    print("[C3-pyOCD] Retrying with direct sector erase (smart_flash=False)...", flush=True)
-                    do_program(False)
-                else:
-                    raise
+                print(f"[C3-pyOCD] 0x88 FlashOS failed ({e}), falling back to standard pyOCD...", flush=True)
+                used_0x88 = False
+
+            if not used_0x88:
+                if not has_analyzer:
+                    print("[C3-pyOCD] Pack has no on-chip CRC analyzer -> skipping slow Wi-Fi pre-read (direct sector erase).", flush=True)
+                state = {"phase": "ERASE", "last": -1}
+
+                def on_progress(pct: float):
+                    val = int(max(0.0, min(1.0, pct)) * 100)
+                    if state["phase"] == "ERASE" and state["last"] > 0 and val < state["last"]:
+                        print("ERASE_PROGRESS:100", flush=True)
+                        state["phase"] = "PROG"
+                        state["last"] = -1
+                    if val != state["last"]:
+                        state["last"] = val
+                        tag = "ERASE_PROGRESS" if state["phase"] == "ERASE" else "PROG_PROGRESS"
+                        print(f"{tag}:{val}", flush=True)
+
+                def do_program(use_smart: bool):
+                    state["phase"] = "ERASE"
+                    state["last"] = -1
+                    programmer = FileProgrammer(
+                        session,
+                        progress=on_progress,
+                        chip_erase="chip" if args.chip_erase else "sector",
+                        smart_flash=use_smart,
+                        trust_crc=False,
+                    )
+                    programmer.program(args.file, base_address=args.base_address)
+
+                try:
+                    do_program(has_analyzer)
+                except Exception as e:
+                    if has_analyzer and ("TransferFaultError" in type(e).__name__ or "FAULT ACK" in str(e)):
+                        print("[C3-pyOCD] Detected Flash read FAULT (e.g. STM32H7 ECC error on half-written sector).", flush=True)
+                        print("[C3-pyOCD] Retrying with direct sector erase (smart_flash=False)...", flush=True)
+                        do_program(False)
+                    else:
+                        raise
             if not args.no_reset:
                 print("[C3-pyOCD] Resetting target...", flush=True)
                 target.reset()
