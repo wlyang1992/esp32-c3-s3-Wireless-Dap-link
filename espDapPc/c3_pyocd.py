@@ -93,7 +93,7 @@ class ElaphureTCPInterface(Interface):
         return self._packet_size
 
     def set_packet_count(self, count):
-        self._packet_count = max(1, min(int(count), 4))
+        self._packet_count = max(1, min(int(count), 8))
 
     def get_packet_count(self):
         return self._packet_count
