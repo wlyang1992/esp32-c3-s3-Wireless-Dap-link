@@ -21,6 +21,7 @@ import os
 import socket
 import struct
 import sys
+import time
 from collections import deque
 
 from pyocd.core.session import Session
@@ -234,6 +235,48 @@ def load_default_ip() -> str:
                 if line and "=" not in line:
                     return line
     return "192.168.50.178"
+
+
+def boost_flash_page_size(target):
+    """Boost small (e.g. 1 KB) internal Flash page_size up to 32 KB when double-buffer RAM allows.
+    Reduces Wi-Fi SWD round-trips by up to 32x during pyOCD flashing."""
+    for region in target.memory_map:
+        if not region.is_flash:
+            continue
+        if not (0x08000000 <= region.start < 0x09000000):
+            continue
+        fl = getattr(region, "flash", None)
+        if fl is None or not getattr(fl, "page_buffers", None):
+            continue
+        subregions = list(region.submap) if getattr(region, "submap", None) else [region]
+        bufs = fl.page_buffers
+        ram = target.memory_map.get_region_for_address(bufs[0])
+        if ram is None:
+            continue
+        ram_end = ram.end + 1
+        if len(bufs) >= 2:
+            avail = min(abs(bufs[0] - bufs[1]), ram_end - max(bufs))
+        else:
+            avail = ram_end - bufs[0]
+        if avail < 8192:
+            continue
+
+        for sub in subregions:
+            old_ps = sub.page_size or fl.flash_algo.get("min_program_length", 1024)
+            blk = sub.blocksize or region.blocksize or 0
+            if blk < 16384 or old_ps <= 0 or old_ps >= 32768:
+                continue
+            max_sz = min(32768, blk, avail)
+            new_ps = old_ps
+            while new_ps * 2 <= max_sz and (blk % (new_ps * 2) == 0):
+                new_ps *= 2
+            if new_ps > old_ps:
+                sub._attributes["page_size"] = new_ps
+                print(
+                    f"[C3-pyOCD] Wireless Turbo: {sub.name} page_size {old_ps} B -> {new_ps} B "
+                    f"({len(bufs)}x buffer in RAM)",
+                    flush=True,
+                )
 
 
 def open_session(args) -> Session:
@@ -516,6 +559,7 @@ def main():
                 except Exception:
                     pass
 
+            boost_flash_page_size(target)
             print(f"[C3-pyOCD] Flashing {args.file} ...", flush=True)
             state = {"phase": "ERASE", "last": -1}
 
