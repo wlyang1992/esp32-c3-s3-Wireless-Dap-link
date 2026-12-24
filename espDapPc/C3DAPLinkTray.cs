@@ -73,6 +73,7 @@ namespace C3DAPLinkTray
                 { "pin_config", "Configure GPIO Pins..." },
                 { "web_console", "Open Web Console" },
                 { "discover", "Search LAN Devices..." },
+                { "switch_dev", "Switch ESP32-C3 Device" },
                 { "change_ip", "Set Device IP..." },
                 { "reconnect", "Reconnect Now" },
                 { "autostart", "Start with Windows" },
@@ -150,6 +151,7 @@ namespace C3DAPLinkTray
                 { "pin_config", "配置硬件管脚..." },
                 { "web_console", "打开网页控制台" },
                 { "discover", "搜索局域网设备..." },
+                { "switch_dev", "切换 ESP32-C3 设备" },
                 { "change_ip", "修改设备 IP..." },
                 { "reconnect", "立即重连" },
                 { "autostart", "开机自启" },
@@ -227,6 +229,7 @@ namespace C3DAPLinkTray
                 { "pin_config", "Настройка пинов GPIO..." },
                 { "web_console", "Открыть веб-консоль" },
                 { "discover", "Поиск устройств в сети..." },
+                { "switch_dev", "Выбор устройства ESP32-C3" },
                 { "change_ip", "Изменить IP устройства..." },
                 { "reconnect", "Переподключить" },
                 { "autostart", "Автозапуск с Windows" },
@@ -304,6 +307,7 @@ namespace C3DAPLinkTray
                 { "pin_config", "GPIO ピン設定..." },
                 { "web_console", "Web コンソールを開く" },
                 { "discover", "LAN デバイスを検索..." },
+                { "switch_dev", "ESP32-C3 デバイス切替" },
                 { "change_ip", "デバイス IP を変更..." },
                 { "reconnect", "今すぐ再接続" },
                 { "autostart", "Windows 起動時に自動実行" },
@@ -381,6 +385,7 @@ namespace C3DAPLinkTray
                 { "pin_config", "GPIO-Pins konfigurieren..." },
                 { "web_console", "Web-Konsole öffnen" },
                 { "discover", "LAN-Geräte suchen..." },
+                { "switch_dev", "ESP32-C3 Gerät wechseln" },
                 { "change_ip", "Geräte-IP ändern..." },
                 { "reconnect", "Jetzt neu verbinden" },
                 { "autostart", "Mit Windows starten" },
@@ -458,6 +463,7 @@ namespace C3DAPLinkTray
                 { "pin_config", "Configurar pines GPIO..." },
                 { "web_console", "Abrir consola web" },
                 { "discover", "Buscar dispositivos LAN..." },
+                { "switch_dev", "Cambiar dispositivo ESP32-C3" },
                 { "change_ip", "Cambiar IP del dispositivo..." },
                 { "reconnect", "Reconectar ahora" },
                 { "autostart", "Iniciar con Windows" },
@@ -529,6 +535,22 @@ namespace C3DAPLinkTray
         }
     }
 
+    internal class DeviceProfile
+    {
+        public string Name;
+        public string Ip;
+        public string Mac;
+        public string DisplayLabel
+        {
+            get
+            {
+                return string.IsNullOrWhiteSpace(Name)
+                    ? Ip
+                    : string.Format("{0} ({1})", Name, Ip);
+            }
+        }
+    }
+
     public class TrayApp : ApplicationContext
     {
         [DllImport("user32.dll", SetLastError = true)]
@@ -558,6 +580,7 @@ namespace C3DAPLinkTray
         private ToolStripMenuItem _pinItem;
         private ToolStripMenuItem _webItem;
         private ToolStripMenuItem _discoverItem;
+        private ToolStripMenuItem _deviceMenu;
         private ToolStripMenuItem _ipItem;
         private ToolStripMenuItem _reconnectItem;
         private ToolStripMenuItem _autoStartItem;
@@ -570,6 +593,7 @@ namespace C3DAPLinkTray
         private readonly OnProxyDisconnectCallback _disconnectCallback;
 
         private string _deviceIp = "192.168.50.242";
+        private readonly List<DeviceProfile> _devices = new List<DeviceProfile>();
         private volatile bool _vendorFastMode = true;
         private volatile bool _proxyPaused = false;
         private volatile bool _gdbModeActive = false;
@@ -606,7 +630,63 @@ namespace C3DAPLinkTray
         internal string PyocdReadAddr { get { return _pyocdReadAddr; } }
         internal string PyocdReadSize { get { return _pyocdReadSize; } }
         internal string PyocdReadFile { get { return _pyocdReadFile; } }
+        internal List<DeviceProfile> Devices { get { return _devices; } }
         internal List<string[]> DiscoverLanDevices() { return DiscoverDevicesInLan(); }
+
+        internal void AddOrUpdateDevice(string name, string ip, string mac)
+        {
+            if (string.IsNullOrWhiteSpace(ip)) return;
+            string cleanIp = ip.Trim();
+            string cleanName = string.IsNullOrWhiteSpace(name) ? ("C3-" + cleanIp.Substring(cleanIp.LastIndexOf('.') + 1)) : name.Trim();
+            string cleanMac = mac ?? "";
+
+            var existing = _devices.Find(d => string.Equals(d.Ip, cleanIp, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                existing.Name = cleanName;
+                if (!string.IsNullOrEmpty(cleanMac)) existing.Mac = cleanMac;
+            }
+            else
+            {
+                _devices.Add(new DeviceProfile { Name = cleanName, Ip = cleanIp, Mac = cleanMac });
+            }
+            SaveConfig();
+            RebuildDeviceMenu();
+            if (_mainWin != null) _mainWin.RefreshDeviceList();
+        }
+
+        internal void RemoveDevice(string ip)
+        {
+            if (string.IsNullOrWhiteSpace(ip) || _devices.Count <= 1) return;
+            _devices.RemoveAll(d => string.Equals(d.Ip, ip.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (string.Equals(_deviceIp, ip.Trim(), StringComparison.OrdinalIgnoreCase) && _devices.Count > 0)
+            {
+                SetDeviceIp(_devices[0].Ip);
+            }
+            SaveConfig();
+            RebuildDeviceMenu();
+            if (_mainWin != null) _mainWin.RefreshDeviceList();
+        }
+
+        private void RebuildDeviceMenu()
+        {
+            if (_deviceMenu == null) return;
+            Action rebuild = () =>
+            {
+                _deviceMenu.DropDownItems.Clear();
+                foreach (var dev in _devices)
+                {
+                    string ipCopy = dev.Ip;
+                    var item = new ToolStripMenuItem(dev.DisplayLabel, null, (s, e) => SetDeviceIp(ipCopy));
+                    item.Checked = string.Equals(dev.Ip, _deviceIp, StringComparison.OrdinalIgnoreCase);
+                    _deviceMenu.DropDownItems.Add(item);
+                }
+            };
+            if (_uiInvoker != null && _uiInvoker.InvokeRequired)
+                _uiInvoker.BeginInvoke(rebuild);
+            else
+                rebuild();
+        }
 
         internal void ShowDashboard(int pageIdx)
         {
@@ -626,7 +706,14 @@ namespace C3DAPLinkTray
         {
             if (string.IsNullOrWhiteSpace(newIp)) return;
             _deviceIp = newIp.Trim();
+            if (!_devices.Exists(d => string.Equals(d.Ip, _deviceIp, StringComparison.OrdinalIgnoreCase)))
+            {
+                string suffix = _deviceIp.Contains(".") ? _deviceIp.Substring(_deviceIp.LastIndexOf('.') + 1) : _deviceIp;
+                _devices.Add(new DeviceProfile { Name = "C3-" + suffix, Ip = _deviceIp, Mac = "" });
+            }
             SaveConfig();
+            RebuildDeviceMenu();
+            if (_mainWin != null) _mainWin.RefreshDeviceList();
             if (_workMode == "pyocd")
                 SwitchWorkMode("pyocd", false);
             else
@@ -876,6 +963,7 @@ namespace C3DAPLinkTray
             _keilDirItem = new ToolStripMenuItem("", null, (s, e) => ShowDashboard(3));
             _pinItem = new ToolStripMenuItem("", null, (s, e) => ShowDashboard(2));
             _webItem = new ToolStripMenuItem("", null, (s, e) => OpenWebConsole());
+            _deviceMenu = new ToolStripMenuItem();
             _discoverItem = new ToolStripMenuItem("", null, (s, e) => ShowDashboard(0));
             _ipItem = new ToolStripMenuItem("", null, (s, e) => PromptChangeIp());
             _reconnectItem = new ToolStripMenuItem("", null, (s, e) => TriggerReconnect());
@@ -932,6 +1020,7 @@ namespace C3DAPLinkTray
             menu.Items.Add(_pinItem);
             menu.Items.Add(_webItem);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(_deviceMenu);
             menu.Items.Add(_discoverItem);
             menu.Items.Add(_ipItem);
             menu.Items.Add(_reconnectItem);
@@ -970,6 +1059,8 @@ namespace C3DAPLinkTray
             _keilDirItem.Text = I18n.T("keil_dir");
             _pinItem.Text = I18n.T("pin_config");
             _webItem.Text = I18n.T("web_console");
+            _deviceMenu.Text = I18n.T("switch_dev");
+            RebuildDeviceMenu();
             _discoverItem.Text = I18n.T("discover");
             _ipItem.Text = I18n.T("change_ip");
             _reconnectItem.Text = I18n.T("reconnect");
@@ -1026,20 +1117,51 @@ namespace C3DAPLinkTray
                         _pyocdReadSize = line.Substring(10).Trim();
                     else if (line.StartsWith("read_file="))
                         _pyocdReadFile = line.Substring(10).Trim();
+                    else if (line.StartsWith("device="))
+                    {
+                        string[] parts = line.Substring(7).Split('|');
+                        if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]))
+                        {
+                            string dIp = parts[1].Trim();
+                            if (!_devices.Exists(d => string.Equals(d.Ip, dIp, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                _devices.Add(new DeviceProfile
+                                {
+                                    Name = parts[0].Trim(),
+                                    Ip = dIp,
+                                    Mac = parts.Length >= 3 ? parts[2].Trim() : ""
+                                });
+                            }
+                        }
+                    }
                     else if (!line.Contains("="))
                         _deviceIp = line; // backward compatible with legacy single-line IP config
                 }
             }
             catch { }
+            if (!_devices.Exists(d => string.Equals(d.Ip, _deviceIp, StringComparison.OrdinalIgnoreCase)))
+            {
+                string suffix = _deviceIp.Contains(".") ? _deviceIp.Substring(_deviceIp.LastIndexOf('.') + 1) : _deviceIp;
+                _devices.Insert(0, new DeviceProfile { Name = "C3-" + suffix, Ip = _deviceIp, Mac = "" });
+            }
         }
 
         private void SaveConfig()
         {
             try
             {
-                File.WriteAllText(_configPath, string.Format(
+                var sb = new StringBuilder();
+                sb.AppendFormat(
                     "ip={0}\nlang={1}\nvendor={2}\nmode={3}\nkeil_dir={4}\npyocd_target={5}\npyocd_file={6}\npyocd_pack={7}\npyocd_base={8}\nread_addr={9}\nread_size={10}\nread_file={11}\n",
-                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack, _pyocdBaseAddr, _pyocdReadAddr, _pyocdReadSize, _pyocdReadFile));
+                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack, _pyocdBaseAddr, _pyocdReadAddr, _pyocdReadSize, _pyocdReadFile);
+                foreach (var dev in _devices)
+                {
+                    sb.AppendFormat("device={0}|{1}|{2}\n",
+                        (dev.Name ?? "").Replace("|", "-"),
+                        dev.Ip ?? "",
+                        (dev.Mac ?? "").Replace("|", "-"));
+                }
+                File.WriteAllText(_configPath, sb.ToString());
             }
             catch { }
         }

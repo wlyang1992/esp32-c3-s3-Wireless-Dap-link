@@ -36,14 +36,17 @@ namespace C3DAPLinkTray
         private Grid _pageSettings;
 
         // Dashboard controls
+        private ComboBox _cmbDevices;
+        private TextBox _txtDashName;
         private TextBox _txtDashIp;
+        private bool _suppressDevEvents = false;
         private Button _btnModeKeil;
         private Button _btnModePyocd;
         private ComboBox _cmbBaud1;
         private ComboBox _cmbBaud2;
         private ListBox _lstLanDevices;
         private TextBlock _lblScanStatus;
-        private List<string> _scannedIps = new List<string>();
+        private List<string[]> _scannedDevices = new List<string[]>();
 
         // Flash & Read controls
         private ComboBox _cmbPack;
@@ -646,24 +649,57 @@ namespace C3DAPLinkTray
             var g = new Grid();
             var stack = new StackPanel();
 
-            // Card 1: Connection & Mode
+            // Card 1: Connection & Mode (Multi-Device)
             var cardConn = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
             var connStack = new StackPanel();
             connStack.Children.Add(BindT(MakeSectionTitle(""), "sec_dev"));
 
-            var ipRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 10) };
-            ipRow.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 92 }, "lbl_ip"));
-            _txtDashIp = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 175 };
-            var btnSaveIp = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_conn");
-            btnSaveIp.Click += (s, e) => _app.SetDeviceIp(_txtDashIp.Text.Trim());
+            // Row 1: Saved Devices selector + Delete + Reset + Web Console
+            var devRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8) };
+            devRow.Children.Add(new TextBlock { Text = "Device:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 68 });
+            _cmbDevices = new ComboBox { Width = 230 };
+            _cmbDevices.SelectionChanged += (s, e) =>
+            {
+                if (_suppressDevEvents) return;
+                int idx = _cmbDevices.SelectedIndex;
+                if (idx >= 0 && idx < _app.Devices.Count)
+                {
+                    var d = _app.Devices[idx];
+                    _txtDashName.Text = d.Name;
+                    _txtDashIp.Text = d.Ip;
+                    _app.SetDeviceIp(d.Ip);
+                }
+            };
+            var btnDelDev = new Button { Content = "✕", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(6, 0, 0, 0), ToolTip = "Delete selected device" };
+            btnDelDev.Click += (s, e) => _app.RemoveDevice(_txtDashIp.Text.Trim());
             var btnReset = BindB(new Button { Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_reset");
             btnReset.Click += (s, e) => _app.ResetTarget();
             var btnWeb = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_web");
             btnWeb.Click += (s, e) => _app.OpenWebConsole();
+            devRow.Children.Add(_cmbDevices);
+            devRow.Children.Add(btnDelDev);
+            devRow.Children.Add(btnReset);
+            devRow.Children.Add(btnWeb);
+            connStack.Children.Add(devRow);
+
+            // Row 2: Alias + IP + Save/Connect
+            var ipRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            ipRow.Children.Add(new TextBlock { Text = "Alias/IP:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 68 });
+            _txtDashName = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 140, ToolTip = "Friendly name (e.g. H743-Board)" };
+            _txtDashIp = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 145, Margin = new Thickness(6, 0, 0, 0) };
+            var btnSaveIp = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_conn");
+            btnSaveIp.Click += (s, e) =>
+            {
+                string ip = _txtDashIp.Text.Trim();
+                if (!string.IsNullOrWhiteSpace(ip))
+                {
+                    _app.AddOrUpdateDevice(_txtDashName.Text.Trim(), ip, "");
+                    _app.SetDeviceIp(ip);
+                }
+            };
+            ipRow.Children.Add(_txtDashName);
             ipRow.Children.Add(_txtDashIp);
             ipRow.Children.Add(btnSaveIp);
-            ipRow.Children.Add(btnReset);
-            ipRow.Children.Add(btnWeb);
             connStack.Children.Add(ipRow);
 
             var modeRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -724,7 +760,7 @@ namespace C3DAPLinkTray
 
             _lstLanDevices = new ListBox
             {
-                Height = 96,
+                Height = 76,
                 Background = Hex("#0F172A"),
                 Foreground = Hex("#E2E8F0"),
                 BorderBrush = Hex("#334155"),
@@ -735,10 +771,12 @@ namespace C3DAPLinkTray
             _lstLanDevices.MouseDoubleClick += (s, e) =>
             {
                 int idx = _lstLanDevices.SelectedIndex;
-                if (idx >= 0 && idx < _scannedIps.Count)
+                if (idx >= 0 && idx < _scannedDevices.Count)
                 {
-                    _txtDashIp.Text = _scannedIps[idx];
-                    _app.SetDeviceIp(_scannedIps[idx]);
+                    var d = _scannedDevices[idx];
+                    string alias = "C3-" + d[1];
+                    _app.AddOrUpdateDevice(alias, d[0], d[1]);
+                    _app.SetDeviceIp(d[0]);
                 }
             };
             btnScan.Click += (s, e) =>
@@ -746,7 +784,7 @@ namespace C3DAPLinkTray
                 btnScan.IsEnabled = false;
                 _lblScanStatus.Text = "Broadcasting UDP discovery (1s)...";
                 _lstLanDevices.Items.Clear();
-                _scannedIps.Clear();
+                _scannedDevices.Clear();
                 Task.Run(() =>
                 {
                     var found = _app.DiscoverLanDevices();
@@ -756,10 +794,10 @@ namespace C3DAPLinkTray
                             _lblScanStatus.Text = "No devices found on LAN.";
                         else
                         {
-                            _lblScanStatus.Text = string.Format("Found {0} device(s). Double-click to connect:", found.Count);
+                            _lblScanStatus.Text = string.Format("Found {0} device(s). Double-click to add & switch:", found.Count);
                             foreach (var d in found)
                             {
-                                _scannedIps.Add(d[0]);
+                                _scannedDevices.Add(d);
                                 _lstLanDevices.Items.Add(string.Format("{0,-16} | ID: {1} | Wi-Fi: {2}", d[0], d[1], d[2]));
                             }
                         }
@@ -1176,12 +1214,36 @@ namespace C3DAPLinkTray
             }));
         }
 
+        public void RefreshDeviceList()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _suppressDevEvents = true;
+                _cmbDevices.Items.Clear();
+                int selIdx = -1;
+                for (int i = 0; i < _app.Devices.Count; i++)
+                {
+                    var d = _app.Devices[i];
+                    _cmbDevices.Items.Add(d.DisplayLabel);
+                    if (string.Equals(d.Ip, _app.DeviceIp, StringComparison.OrdinalIgnoreCase))
+                    {
+                        selIdx = i;
+                        _txtDashName.Text = d.Name;
+                        _txtDashIp.Text = d.Ip;
+                    }
+                }
+                if (selIdx >= 0) _cmbDevices.SelectedIndex = selIdx;
+                else _txtDashIp.Text = _app.DeviceIp;
+                _suppressDevEvents = false;
+            }));
+        }
+
         public void SyncFromAppState()
         {
             _suppressFlashEvents = true;
             _suppressSettingEvents = true;
 
-            _txtDashIp.Text = _app.DeviceIp;
+            RefreshDeviceList();
             _txtFwFile.Text = _app.PyocdFile;
             _txtBaseAddr.Text = string.IsNullOrWhiteSpace(_app.PyocdBaseAddr) ? "0x08000000" : _app.PyocdBaseAddr;
             _txtReadAddr.Text = string.IsNullOrWhiteSpace(_app.PyocdReadAddr) ? "0x08000000" : _app.PyocdReadAddr;
