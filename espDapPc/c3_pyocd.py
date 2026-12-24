@@ -277,6 +277,17 @@ def main():
     add_common(p_gdb)
     p_gdb.add_argument("--port", type=int, default=3333, help="GDB server TCP port (default: 3333)")
 
+    p_read = sub.add_parser("read", help="Read target Flash and export as .bin or .hex")
+    add_common(p_read)
+    p_read.add_argument("out_file", help="Output .bin or .hex file path")
+    p_read.add_argument("--addr", type=lambda x: int(x, 0), default=0x08000000, help="Start address (default: 0x08000000)")
+    p_read.add_argument("--size", type=lambda x: int(x, 0), required=True, help="Length in bytes (e.g. 0x20000)")
+
+    p_conv = sub.add_parser("convert", help="Convert between .bin and .hex")
+    p_conv.add_argument("in_file", help="Input .bin or .hex file")
+    p_conv.add_argument("out_file", help="Output .bin or .hex file")
+    p_conv.add_argument("--base-address", type=lambda x: int(x, 0), default=0x08000000, help="Base address for .bin")
+
     p_lp = sub.add_parser("list-pack", help="List MCU target names inside a .pack file or unpacked DFP folder")
     p_lp.add_argument("pack_path", help="Path to .pack file or unpacked pack directory")
 
@@ -284,6 +295,23 @@ def main():
     p_sk.add_argument("keil_dir", help="Keil MDK root directory (containing TOOLS.INI)")
 
     args = parser.parse_args()
+
+    if args.cmd == "convert":
+        from intelhex import IntelHex
+        if not os.path.exists(args.in_file):
+            print(f"[ERROR] Input file not found: {args.in_file}", file=sys.stderr)
+            sys.exit(1)
+        ih = IntelHex()
+        if args.in_file.lower().endswith(".hex"):
+            ih.loadhex(args.in_file)
+        else:
+            ih.loadbin(args.in_file, offset=args.base_address)
+        if args.out_file.lower().endswith(".hex"):
+            ih.write_hex_file(args.out_file)
+        else:
+            ih.tobinfile(args.out_file)
+        print(f"[C3-pyOCD] Converted: {args.in_file} -> {args.out_file}", flush=True)
+        return
 
     if args.cmd == "list-pack":
         from pyocd.target.pack import cmsis_pack
@@ -394,6 +422,41 @@ def main():
                 target.reset()
             print("PROGRESS:100", flush=True)
             print("[C3-pyOCD] Flash complete!", flush=True)
+            return
+
+        if args.cmd == "read":
+            from intelhex import IntelHex
+            addr = args.addr
+            total = args.size
+            if total <= 0:
+                print("[ERROR] Size must be > 0", file=sys.stderr)
+                sys.exit(1)
+            print(f"[C3-pyOCD] Reading {total} bytes (0x{total:X}) from 0x{addr:08X} ...", flush=True)
+            buf = bytearray()
+            chunk_size = 4096
+            last_pct = -1
+            offset = 0
+            while offset < total:
+                n = min(chunk_size, total - offset)
+                data = target.read_memory_block8(addr + offset, n)
+                buf.extend(data)
+                offset += n
+                pct = int((offset * 100) / total)
+                if pct != last_pct:
+                    last_pct = pct
+                    print(f"PROGRESS:{pct}", flush=True)
+            out_dir = os.path.dirname(os.path.abspath(args.out_file))
+            if out_dir and not os.path.exists(out_dir):
+                os.makedirs(out_dir, exist_ok=True)
+            if args.out_file.lower().endswith(".hex"):
+                ih = IntelHex()
+                ih.frombytes(buf, offset=addr)
+                ih.write_hex_file(args.out_file)
+            else:
+                with open(args.out_file, "wb") as f:
+                    f.write(buf)
+            print("PROGRESS:100", flush=True)
+            print(f"[C3-pyOCD] Read complete! Saved {len(buf)} bytes -> {args.out_file}", flush=True)
             return
 
         if args.cmd == "gdb":

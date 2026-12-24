@@ -580,6 +580,9 @@ namespace C3DAPLinkTray
         private string _pyocdFile = "";
         private string _pyocdPack = "";
         private string _pyocdBaseAddr = "0x08000000";
+        private string _pyocdReadAddr = "0x08000000";
+        private string _pyocdReadSize = "0x20000 (128 KB)";
+        private string _pyocdReadFile = "";
         private volatile bool _isConnected = false;
         private volatile bool _running = true;
         private volatile bool _forceReconnect = false;
@@ -808,6 +811,12 @@ namespace C3DAPLinkTray
                         _pyocdPack = line.Substring(11).Trim();
                     else if (line.StartsWith("pyocd_base="))
                         _pyocdBaseAddr = line.Substring(11).Trim();
+                    else if (line.StartsWith("read_addr="))
+                        _pyocdReadAddr = line.Substring(10).Trim();
+                    else if (line.StartsWith("read_size="))
+                        _pyocdReadSize = line.Substring(10).Trim();
+                    else if (line.StartsWith("read_file="))
+                        _pyocdReadFile = line.Substring(10).Trim();
                     else if (!line.Contains("="))
                         _deviceIp = line; // backward compatible with legacy single-line IP config
                 }
@@ -820,8 +829,8 @@ namespace C3DAPLinkTray
             try
             {
                 File.WriteAllText(_configPath, string.Format(
-                    "ip={0}\nlang={1}\nvendor={2}\nmode={3}\nkeil_dir={4}\npyocd_target={5}\npyocd_file={6}\npyocd_pack={7}\npyocd_base={8}\n",
-                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack, _pyocdBaseAddr));
+                    "ip={0}\nlang={1}\nvendor={2}\nmode={3}\nkeil_dir={4}\npyocd_target={5}\npyocd_file={6}\npyocd_pack={7}\npyocd_base={8}\nread_addr={9}\nread_size={10}\nread_file={11}\n",
+                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack, _pyocdBaseAddr, _pyocdReadAddr, _pyocdReadSize, _pyocdReadFile));
             }
             catch { }
         }
@@ -1809,13 +1818,25 @@ namespace C3DAPLinkTray
             }
         }
 
+        private static bool TryParseHexOrDec(string raw, out uint val)
+        {
+            val = 0;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string s = raw.Trim();
+            int sp = s.IndexOf(' ');
+            if (sp > 0) s = s.Substring(0, sp).Trim();
+            if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                return uint.TryParse(s.Substring(2), System.Globalization.NumberStyles.HexNumber, null, out val);
+            return uint.TryParse(s, out val);
+        }
+
         private void PromptPyocdFlash()
         {
             string pyScript = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
             if (!File.Exists(pyScript))
             {
                 MessageBox.Show("c3_pyocd.py not found in:\n" + AppDomain.CurrentDomain.BaseDirectory,
-                    "pyOCD Flash", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    "pyOCD", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -1826,37 +1847,93 @@ namespace C3DAPLinkTray
 
             using (var form = new Form())
             {
-                form.Text = I18n.T("pyocd_flash").TrimEnd('.');
-                form.Width = 590;
-                form.Height = 452;
+                form.Text = I18n.T("pyocd_flash").TrimEnd('.') + " / Read Flash";
+                form.Width = 610;
+                form.Height = 520;
                 form.FormBorderStyle = FormBorderStyle.FixedDialog;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.MaximizeBox = false;
                 form.MinimizeBox = false;
 
-                var lblFile = new Label { Left = 16, Top = 15, Width = 115, Text = "Firmware (.hex/.elf):" };
-                var txtFile = new TextBox { Left = 135, Top = 12, Width = 355, Text = _pyocdFile };
-                var btnFile = new Button { Left = 496, Top = 11, Width = 66, Height = 23, Text = "..." };
+                // --- Shared top: Pack + Target MCU ---
+                var lblPack = new Label { Left = 16, Top = 15, Width = 115, Text = "Keil / CMSIS Pack:" };
+                var cmbPack = new ComboBox { Left = 135, Top = 12, Width = 375, DropDownStyle = ComboBoxStyle.DropDown };
+                var btnPack = new Button { Left = 516, Top = 11, Width = 66, Height = 23, Text = "..." };
 
-                var lblPack = new Label { Left = 16, Top = 46, Width = 115, Text = "Keil / CMSIS Pack:" };
-                var cmbPack = new ComboBox { Left = 135, Top = 43, Width = 355, DropDownStyle = ComboBoxStyle.DropDown };
-                var btnPack = new Button { Left = 496, Top = 42, Width = 66, Height = 23, Text = "..." };
+                var lblTarget = new Label { Left = 16, Top = 46, Width = 115, Text = "Target MCU:" };
+                var cmbTarget = new ComboBox { Left = 135, Top = 43, Width = 270, DropDownStyle = ComboBoxStyle.DropDown };
+                var lblPackInfo = new Label { Left = 412, Top = 46, Width = 170, ForeColor = Color.Gray, Text = "" };
 
-                var lblTarget = new Label { Left = 16, Top = 77, Width = 115, Text = "Target MCU:" };
-                var cmbTarget = new ComboBox { Left = 135, Top = 74, Width = 260, DropDownStyle = ComboBoxStyle.DropDown };
-                var lblPackInfo = new Label { Left = 402, Top = 77, Width = 165, ForeColor = Color.Gray, Text = "" };
+                // --- 2-Tab Control: Tab 1 = Flash, Tab 2 = Read Flash & Clone ---
+                var tabs = new TabControl { Left = 16, Top = 76, Width = 566, Height = 152 };
+                var tabFlash = new TabPage("Flash Firmware (.hex/.elf/.bin)");
+                var tabRead = new TabPage("Read Flash / Backup & Clone");
+                tabs.TabPages.Add(tabFlash);
+                tabs.TabPages.Add(tabRead);
 
-                var lblBase = new Label { Left = 16, Top = 108, Width = 115, Text = "Base Addr (.bin):" };
+                // Tab 1 controls (Flash)
+                var lblFile = new Label { Left = 12, Top = 16, Width = 110, Text = "Firmware File:" };
+                var txtFile = new TextBox { Left = 125, Top = 13, Width = 345, Text = _pyocdFile };
+                var btnFile = new Button { Left = 476, Top = 12, Width = 66, Height = 23, Text = "..." };
+
+                var lblBase = new Label { Left = 12, Top = 48, Width = 110, Text = "Base Addr (.bin):" };
                 var txtBase = new TextBox
                 {
-                    Left = 135, Top = 105, Width = 150,
+                    Left = 125, Top = 45, Width = 140,
                     Text = string.IsNullOrWhiteSpace(_pyocdBaseAddr) ? "0x08000000" : _pyocdBaseAddr
                 };
-                var lblBaseHint = new Label { Left = 294, Top = 108, Width = 270, ForeColor = Color.Gray, Text = "" };
+                var lblBaseHint = new Label { Left = 272, Top = 48, Width = 270, ForeColor = Color.Gray, Text = "" };
+                var btnFlash = new Button { Left = 412, Top = 82, Width = 130, Height = 30, Text = "Flash Firmware" };
 
+                tabFlash.Controls.Add(lblFile);
+                tabFlash.Controls.Add(txtFile);
+                tabFlash.Controls.Add(btnFile);
+                tabFlash.Controls.Add(lblBase);
+                tabFlash.Controls.Add(txtBase);
+                tabFlash.Controls.Add(lblBaseHint);
+                tabFlash.Controls.Add(btnFlash);
+
+                // Tab 2 controls (Read Flash + Convert + Clone Flash)
+                var lblReadAddr = new Label { Left = 12, Top = 16, Width = 80, Text = "Start Addr:" };
+                var txtReadAddr = new TextBox
+                {
+                    Left = 96, Top = 13, Width = 125,
+                    Text = string.IsNullOrWhiteSpace(_pyocdReadAddr) ? "0x08000000" : _pyocdReadAddr
+                };
+                var lblReadSize = new Label { Left = 236, Top = 16, Width = 50, Text = "Size:" };
+                var cmbReadSize = new ComboBox { Left = 288, Top = 13, Width = 180, DropDownStyle = ComboBoxStyle.DropDown };
+                cmbReadSize.Items.AddRange(new object[] {
+                    "0x10000 (64 KB)", "0x20000 (128 KB)", "0x40000 (256 KB)",
+                    "0x80000 (512 KB)", "0x100000 (1 MB)", "0x200000 (2 MB)"
+                });
+                cmbReadSize.Text = string.IsNullOrWhiteSpace(_pyocdReadSize) ? "0x20000 (128 KB)" : _pyocdReadSize;
+
+                var lblReadFile = new Label { Left = 12, Top = 48, Width = 80, Text = "Export File:" };
+                string defaultDump = string.IsNullOrWhiteSpace(_pyocdReadFile)
+                    ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "flash_dump.hex")
+                    : _pyocdReadFile;
+                var txtReadFile = new TextBox { Left = 96, Top = 45, Width = 374, Text = defaultDump };
+                var btnReadBrowse = new Button { Left = 476, Top = 44, Width = 66, Height = 23, Text = "..." };
+
+                var btnReadStart = new Button { Left = 12, Top = 82, Width = 150, Height = 30, Text = "Read Flash" };
+                var btnConvert = new Button { Left = 172, Top = 82, Width = 165, Height = 30, Text = "Export .bin / .hex" };
+                var btnFlashDump = new Button { Left = 347, Top = 82, Width = 195, Height = 30, Text = "Flash Dump to Target" };
+
+                tabRead.Controls.Add(lblReadAddr);
+                tabRead.Controls.Add(txtReadAddr);
+                tabRead.Controls.Add(lblReadSize);
+                tabRead.Controls.Add(cmbReadSize);
+                tabRead.Controls.Add(lblReadFile);
+                tabRead.Controls.Add(txtReadFile);
+                tabRead.Controls.Add(btnReadBrowse);
+                tabRead.Controls.Add(btnReadStart);
+                tabRead.Controls.Add(btnConvert);
+                tabRead.Controls.Add(btnFlashDump);
+
+                // --- Shared bottom: Log + ProgressBar + Keil Root ---
                 var logBox = new TextBox
                 {
-                    Left = 16, Top = 140, Width = 546, Height = 185,
+                    Left = 16, Top = 236, Width = 566, Height = 168,
                     Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
                     Font = new Font("Consolas", 9f),
                     BackColor = Color.FromArgb(15, 23, 42),
@@ -1865,18 +1942,17 @@ namespace C3DAPLinkTray
 
                 var progressBar = new ProgressBar
                 {
-                    Left = 16, Top = 333, Width = 492, Height = 20,
+                    Left = 16, Top = 412, Width = 512, Height = 20,
                     Minimum = 0, Maximum = 100, Value = 0
                 };
                 var lblPct = new Label
                 {
-                    Left = 514, Top = 335, Width = 48, Height = 18,
+                    Left = 534, Top = 414, Width = 48, Height = 18,
                     TextAlign = ContentAlignment.MiddleRight,
                     Text = "0%"
                 };
 
-                var btnKeilDir = new Button { Left = 16, Top = 365, Width = 225, Height = 30, Text = I18n.T("keil_dir").TrimEnd('.') };
-                var btnFlash = new Button { Left = 432, Top = 365, Width = 130, Height = 30, Text = I18n.T("apply") };
+                var btnKeilDir = new Button { Left = 16, Top = 442, Width = 230, Height = 30, Text = I18n.T("keil_dir").TrimEnd('.') };
 
                 var packLabels = new List<string>();
                 var packPaths = new List<string>();
@@ -1897,8 +1973,8 @@ namespace C3DAPLinkTray
                     bool isBin = txtFile.Text.Trim().Trim('"').EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
                     txtBase.Enabled = isBin;
                     lblBaseHint.Text = isBin
-                        ? "Required for .bin (e.g. 0x08020000 for App)"
-                        : "Auto from .hex / .elf (only used for .bin)";
+                        ? "Required for .bin (e.g. 0x08020000)"
+                        : "Auto from .hex / .elf (for .bin only)";
                 };
 
                 Action saveCurrentSelection = () =>
@@ -1910,7 +1986,127 @@ namespace C3DAPLinkTray
                         _pyocdTarget = cmbTarget.Text.Trim();
                     if (!string.IsNullOrWhiteSpace(txtBase.Text))
                         _pyocdBaseAddr = txtBase.Text.Trim();
+                    if (!string.IsNullOrWhiteSpace(txtReadAddr.Text))
+                        _pyocdReadAddr = txtReadAddr.Text.Trim();
+                    if (!string.IsNullOrWhiteSpace(cmbReadSize.Text))
+                        _pyocdReadSize = cmbReadSize.Text.Trim();
+                    if (!string.IsNullOrWhiteSpace(txtReadFile.Text))
+                        _pyocdReadFile = txtReadFile.Text.Trim().Trim('"');
                     SaveConfig();
+                };
+
+                Action<bool> setBusy = (busy) =>
+                {
+                    if (form.IsDisposed || !form.IsHandleCreated) return;
+                    try
+                    {
+                        form.BeginInvoke(new Action(() =>
+                        {
+                            btnFlash.Enabled = !busy;
+                            btnReadStart.Enabled = !busy;
+                            btnConvert.Enabled = !busy;
+                            btnFlashDump.Enabled = !busy;
+                        }));
+                    }
+                    catch { }
+                };
+
+                Action<int> setProgress = (pct) =>
+                {
+                    if (form.IsDisposed || !form.IsHandleCreated) return;
+                    try
+                    {
+                        form.BeginInvoke(new Action(() =>
+                        {
+                            if (!progressBar.IsDisposed)
+                            {
+                                int v = Math.Max(0, Math.Min(100, pct));
+                                progressBar.Value = v;
+                                lblPct.Text = v + "%";
+                            }
+                        }));
+                    }
+                    catch { }
+                };
+
+                Action<string> appendLog = (line) =>
+                {
+                    if (line.StartsWith("PROGRESS:"))
+                    {
+                        int pct;
+                        if (int.TryParse(line.Substring(9).Trim(), out pct))
+                            setProgress(pct);
+                        return;
+                    }
+                    if (form.IsDisposed || !form.IsHandleCreated) return;
+                    try
+                    {
+                        form.BeginInvoke(new Action(() =>
+                        {
+                            if (!logBox.IsDisposed) logBox.AppendText(line + "\r\n");
+                        }));
+                    }
+                    catch { }
+                };
+
+                Action<string, string, bool> runPyocdCommand = (pyArgs, doneBanner, needsTargetBus) =>
+                {
+                    setBusy(true);
+                    setProgress(0);
+                    logBox.Clear();
+
+                    bool wasGdb = _gdbModeActive;
+                    Task.Run(() =>
+                    {
+                        if (needsTargetBus)
+                        {
+                            if (wasGdb) StopGdbProcess();
+                            PauseKeilProxy();
+                        }
+                        try
+                        {
+                            var psi = new ProcessStartInfo
+                            {
+                                FileName = "python",
+                                Arguments = pyArgs,
+                                UseShellExecute = false,
+                                RedirectStandardOutput = true,
+                                RedirectStandardError = true,
+                                StandardOutputEncoding = Encoding.UTF8,
+                                StandardErrorEncoding = Encoding.UTF8,
+                                CreateNoWindow = true,
+                                WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
+                            };
+                            appendLog("> python " + pyArgs);
+                            using (var proc = new Process { StartInfo = psi })
+                            {
+                                proc.OutputDataReceived += (ps, pe) => { if (pe.Data != null) appendLog(pe.Data); };
+                                proc.ErrorDataReceived += (ps, pe) => { if (pe.Data != null) appendLog(pe.Data); };
+                                proc.Start();
+                                proc.BeginOutputReadLine();
+                                proc.BeginErrorReadLine();
+                                proc.WaitForExit();
+                                appendLog(proc.ExitCode == 0
+                                    ? ("\r\n=== " + doneBanner + " SUCCESS ===")
+                                    : ("\r\n=== " + doneBanner + " FAILED (exit " + proc.ExitCode + ") ==="));
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            appendLog("[ERROR] " + ex.Message);
+                        }
+                        finally
+                        {
+                            if (needsTargetBus)
+                            {
+                                if (wasGdb)
+                                    _uiInvoker.BeginInvoke(new Action(() => SwitchWorkMode("pyocd", false)));
+                                else
+                                    ResumeKeilProxy();
+                            }
+                            setBusy(false);
+                        }
+                    });
                 };
 
                 Action<string, bool> loadTargetsForPack = (packPath, keepSavedTarget) =>
@@ -2022,6 +2218,7 @@ namespace C3DAPLinkTray
                         if (ofd.ShowDialog() == DialogResult.OK)
                         {
                             txtFile.Text = ofd.FileName;
+                            updateBaseAddrState();
                             saveCurrentSelection();
                         }
                     }
@@ -2053,6 +2250,20 @@ namespace C3DAPLinkTray
                     }
                 };
 
+                btnReadBrowse.Click += (s, e) =>
+                {
+                    using (var sfd = new SaveFileDialog())
+                    {
+                        sfd.Filter = "Intel HEX (*.hex)|*.hex|Raw Binary (*.bin)|*.bin";
+                        sfd.FileName = Path.GetFileName(txtReadFile.Text);
+                        if (sfd.ShowDialog() == DialogResult.OK)
+                        {
+                            txtReadFile.Text = sfd.FileName;
+                            saveCurrentSelection();
+                        }
+                    }
+                };
+
                 cmbPack.SelectedIndexChanged += (s, e) =>
                 {
                     if (suppressEvents) return;
@@ -2065,6 +2276,9 @@ namespace C3DAPLinkTray
                 cmbTarget.TextChanged += (s, e) => saveCurrentSelection();
                 txtFile.TextChanged += (s, e) => { updateBaseAddrState(); saveCurrentSelection(); };
                 txtBase.TextChanged += (s, e) => saveCurrentSelection();
+                txtReadAddr.TextChanged += (s, e) => saveCurrentSelection();
+                cmbReadSize.TextChanged += (s, e) => saveCurrentSelection();
+                txtReadFile.TextChanged += (s, e) => saveCurrentSelection();
                 form.FormClosing += (s, e) => saveCurrentSelection();
 
                 btnKeilDir.Click += (s, e) =>
@@ -2073,158 +2287,138 @@ namespace C3DAPLinkTray
                     populatePacks();
                 };
 
-                Action<int> setProgress = (pct) =>
+                // Helper to append --pack if selected
+                Func<string> getPackArg = () =>
                 {
-                    if (form.IsDisposed || !form.IsHandleCreated) return;
-                    try
-                    {
-                        form.BeginInvoke(new Action(() =>
-                        {
-                            if (!progressBar.IsDisposed)
-                            {
-                                int v = Math.Max(0, Math.Min(100, pct));
-                                progressBar.Value = v;
-                                lblPct.Text = v + "%";
-                            }
-                        }));
-                    }
-                    catch { }
+                    string pk = _pyocdPack;
+                    if (!string.IsNullOrWhiteSpace(pk) && (File.Exists(pk) || Directory.Exists(pk)))
+                        return string.Format(" --pack \"{0}\"", pk);
+                    return "";
                 };
 
-                Action<string> appendLog = (line) =>
-                {
-                    if (line.StartsWith("PROGRESS:"))
-                    {
-                        int pct;
-                        if (int.TryParse(line.Substring(9).Trim(), out pct))
-                        {
-                            setProgress(pct);
-                        }
-                        return;
-                    }
-                    if (form.IsDisposed || !form.IsHandleCreated) return;
-                    try
-                    {
-                        form.BeginInvoke(new Action(() =>
-                        {
-                            if (!logBox.IsDisposed) logBox.AppendText(line + "\r\n");
-                        }));
-                    }
-                    catch { }
-                };
-
+                // Tab 1: Flash Firmware
                 btnFlash.Click += (s, e) =>
                 {
                     saveCurrentSelection();
                     string fw = _pyocdFile;
                     string tgt = string.IsNullOrWhiteSpace(_pyocdTarget) ? "cortex_m" : _pyocdTarget;
-                    string pk = _pyocdPack;
                     if (!File.Exists(fw))
                     {
                         MessageBox.Show("Firmware file not found:\n" + fw, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
-
                     bool isBin = fw.EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
                     string baseAddrArg = "";
                     if (isBin)
                     {
-                        string ba = txtBase.Text.Trim();
-                        uint parsedAddr = 0;
-                        bool validAddr = false;
-                        if (ba.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-                            validAddr = uint.TryParse(ba.Substring(2), System.Globalization.NumberStyles.HexNumber, null, out parsedAddr);
-                        else
-                            validAddr = uint.TryParse(ba, out parsedAddr);
-                        if (!validAddr)
+                        uint parsedAddr;
+                        if (!TryParseHexOrDec(txtBase.Text, out parsedAddr))
                         {
-                            MessageBox.Show("Invalid .bin start address: " + ba + "\nExample: 0x08020000", form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            MessageBox.Show("Invalid .bin start address: " + txtBase.Text + "\nExample: 0x08020000", form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
                         baseAddrArg = string.Format(" --base-address 0x{0:X8}", parsedAddr);
                     }
+                    string pyArgs = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}{4}{5}",
+                        pyScript, fw, _deviceIp, tgt, baseAddrArg, getPackArg());
+                    runPyocdCommand(pyArgs, "FLASH", true);
+                };
 
-                    btnFlash.Enabled = false;
-                    setProgress(0);
-                    logBox.Clear();
-                    appendLog(string.Format("Starting pyOCD flash: target={0} | ip={1}{2}", tgt, _deviceIp, isBin ? (" | base=" + txtBase.Text.Trim()) : ""));
-
-                    bool wasGdb = _gdbModeActive;
-                    Task.Run(() =>
+                // Tab 2: Read Flash -> .hex or .bin
+                btnReadStart.Click += (s, e) =>
+                {
+                    saveCurrentSelection();
+                    string tgt = string.IsNullOrWhiteSpace(_pyocdTarget) ? "cortex_m" : _pyocdTarget;
+                    string outFile = txtReadFile.Text.Trim().Trim('"');
+                    if (string.IsNullOrWhiteSpace(outFile))
                     {
-                        if (wasGdb) StopGdbProcess();
-                        PauseKeilProxy();
-                        try
+                        MessageBox.Show("Please specify an output .hex or .bin file.", form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    uint startAddr, readSize;
+                    if (!TryParseHexOrDec(txtReadAddr.Text, out startAddr))
+                    {
+                        MessageBox.Show("Invalid Start Addr: " + txtReadAddr.Text, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    if (!TryParseHexOrDec(cmbReadSize.Text, out readSize) || readSize == 0)
+                    {
+                        MessageBox.Show("Invalid Size: " + cmbReadSize.Text, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    string pyArgs = string.Format("-u \"{0}\" read \"{1}\" --ip {2} -t {3} --addr 0x{4:X8} --size 0x{5:X}{6}",
+                        pyScript, outFile, _deviceIp, tgt, startAddr, readSize, getPackArg());
+                    runPyocdCommand(pyArgs, "READ FLASH", true);
+                };
+
+                // Tab 2: Convert dumped file (.bin <-> .hex)
+                btnConvert.Click += (s, e) =>
+                {
+                    saveCurrentSelection();
+                    string inFile = txtReadFile.Text.Trim().Trim('"');
+                    if (!File.Exists(inFile))
+                    {
+                        MessageBox.Show("Please read Flash first (file not found):\n" + inFile, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    bool inIsHex = inFile.EndsWith(".hex", StringComparison.OrdinalIgnoreCase);
+                    using (var sfd = new SaveFileDialog())
+                    {
+                        sfd.Filter = inIsHex ? "Raw Binary (*.bin)|*.bin|Intel HEX (*.hex)|*.hex"
+                                             : "Intel HEX (*.hex)|*.hex|Raw Binary (*.bin)|*.bin";
+                        sfd.FileName = Path.ChangeExtension(Path.GetFileName(inFile), inIsHex ? ".bin" : ".hex");
+                        sfd.InitialDirectory = Path.GetDirectoryName(inFile);
+                        if (sfd.ShowDialog() != DialogResult.OK) return;
+
+                        uint baseAddr = 0x08000000;
+                        TryParseHexOrDec(txtReadAddr.Text, out baseAddr);
+                        string pyArgs = string.Format("-u \"{0}\" convert \"{1}\" \"{2}\" --base-address 0x{3:X8}",
+                            pyScript, inFile, sfd.FileName, baseAddr);
+                        runPyocdCommand(pyArgs, "EXPORT", false);
+                    }
+                };
+
+                // Tab 2: Flash the dumped file onto another board directly!
+                btnFlashDump.Click += (s, e) =>
+                {
+                    saveCurrentSelection();
+                    string dumpFile = txtReadFile.Text.Trim().Trim('"');
+                    string tgt = string.IsNullOrWhiteSpace(_pyocdTarget) ? "cortex_m" : _pyocdTarget;
+                    if (!File.Exists(dumpFile))
+                    {
+                        MessageBox.Show("Dump file not found (please Read Flash first):\n" + dumpFile, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    bool isBin = dumpFile.EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
+                    string baseAddrArg = "";
+                    if (isBin)
+                    {
+                        uint startAddr;
+                        if (!TryParseHexOrDec(txtReadAddr.Text, out startAddr))
                         {
-                            string args = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}{4}",
-                                pyScript, fw, _deviceIp, tgt, baseAddrArg);
-                            if (!string.IsNullOrWhiteSpace(pk) && (File.Exists(pk) || Directory.Exists(pk)))
-                            {
-                                args += string.Format(" --pack \"{0}\"", pk);
-                            }
-                            var psi = new ProcessStartInfo
-                            {
-                                FileName = "python",
-                                Arguments = args,
-                                UseShellExecute = false,
-                                RedirectStandardOutput = true,
-                                RedirectStandardError = true,
-                                StandardOutputEncoding = Encoding.UTF8,
-                                StandardErrorEncoding = Encoding.UTF8,
-                                CreateNoWindow = true,
-                                WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
-                            };
-                            appendLog("> python " + args);
-                            using (var proc = new Process { StartInfo = psi })
-                            {
-                                proc.OutputDataReceived += (ps, pe) => { if (pe.Data != null) appendLog(pe.Data); };
-                                proc.ErrorDataReceived += (ps, pe) => { if (pe.Data != null) appendLog(pe.Data); };
-                                proc.Start();
-                                proc.BeginOutputReadLine();
-                                proc.BeginErrorReadLine();
-                                proc.WaitForExit();
-                                appendLog(proc.ExitCode == 0 ? "\r\n=== FLASH SUCCESS ===" : ("\r\n=== FLASH FAILED (exit " + proc.ExitCode + ") ==="));
-                            }
+                            MessageBox.Show("Invalid Start Addr: " + txtReadAddr.Text, form.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
                         }
-                        catch (Exception ex)
-                        {
-                            appendLog("[ERROR] " + ex.Message);
-                        }
-                        finally
-                        {
-                            if (wasGdb)
-                                _uiInvoker.BeginInvoke(new Action(() => SwitchWorkMode("pyocd", false)));
-                            else
-                                ResumeKeilProxy();
-                            try
-                            {
-                                if (!form.IsDisposed && form.IsHandleCreated)
-                                    form.BeginInvoke(new Action(() => btnFlash.Enabled = true));
-                            }
-                            catch { }
-                        }
-                    });
+                        baseAddrArg = string.Format(" --base-address 0x{0:X8}", startAddr);
+                    }
+                    string pyArgs = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}{4}{5}",
+                        pyScript, dumpFile, _deviceIp, tgt, baseAddrArg, getPackArg());
+                    runPyocdCommand(pyArgs, "CLONE FLASH", true);
                 };
 
                 form.Shown += (s, e) => { updateBaseAddrState(); populatePacks(); };
 
-                form.Controls.Add(lblFile);
-                form.Controls.Add(txtFile);
-                form.Controls.Add(btnFile);
                 form.Controls.Add(lblPack);
                 form.Controls.Add(cmbPack);
                 form.Controls.Add(btnPack);
                 form.Controls.Add(lblTarget);
                 form.Controls.Add(cmbTarget);
                 form.Controls.Add(lblPackInfo);
-                form.Controls.Add(lblBase);
-                form.Controls.Add(txtBase);
-                form.Controls.Add(lblBaseHint);
+                form.Controls.Add(tabs);
                 form.Controls.Add(logBox);
                 form.Controls.Add(progressBar);
                 form.Controls.Add(lblPct);
                 form.Controls.Add(btnKeilDir);
-                form.Controls.Add(btnFlash);
                 form.ShowDialog();
             }
         }
