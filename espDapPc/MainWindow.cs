@@ -73,6 +73,7 @@ namespace C3DAPLinkTray
         private Button _btnDoRead;
         private Button _btnDoConvert;
         private Button _btnDoClone;
+        private Button _btnUnlockRdp;
         private List<string> _packLabels = new List<string>();
         private List<string> _packPaths = new List<string>();
         private bool _suppressFlashEvents = true;
@@ -106,6 +107,8 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "Firmware File:" }, { "lbl_base", "Base Addr (.bin):" }, { "btn_flash", "Start Flash" },
                 { "lbl_raddr", "Start Addr:" }, { "lbl_rsize", "Size:" }, { "lbl_rfile", "Export File:" }, { "btn_saveas", "Save As..." },
                 { "btn_read", "Read Flash" }, { "btn_conv", "Export .bin / .hex" }, { "btn_clone", "Flash Dump to Target" },
+                { "btn_unlock", "Unlock RDP (Mass Erase)" },
+                { "unlock_confirm", "Unlock STM32H7 Read-Out Protection (RDP Level 1 -> Level 0)?\n\nWARNING: This triggers a hardware FULL CHIP MASS ERASE!\nAll Flash contents including the Bootloader at 0x08000000 will be wiped.\n\nContinue?" },
                 { "sec_pins", "Live ESP32-C3 SuperMini GPIO Remapping (NVS Persistent)" }, { "pin_hint", "Click Reload to fetch active pins from ESP32-C3." },
                 { "btn_reload", "Reload from C3" }, { "btn_savepins", "Save & Reboot C3" },
                 { "sec_gen", "General & Performance" }, { "lbl_lang", "UI Language:" },
@@ -125,6 +128,8 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "固件文件:" }, { "lbl_base", "起始地址 (.bin):" }, { "btn_flash", "开始烧录" },
                 { "lbl_raddr", "起始地址:" }, { "lbl_rsize", "长度:" }, { "lbl_rfile", "导出文件:" }, { "btn_saveas", "另存为..." },
                 { "btn_read", "读取 Flash" }, { "btn_conv", "转存 .bin / .hex" }, { "btn_clone", "烧录此备份到目标板" },
+                { "btn_unlock", "解除读保护 (全片擦除)" },
+                { "unlock_confirm", "确定要解除 STM32H7 读保护（RDP Level 1 → Level 0）吗？\n\n警告：芯片硬件将执行全片擦除（Mass Erase）！\n0x08000000 处的 Bootloader 及内部 Flash 所有数据都将被清空。\n\n请确认已备好 Bootloader 固件后再继续。" },
                 { "sec_pins", "ESP32-C3 SuperMini 硬件管脚动态重映射（NVS 掉电保存）" }, { "pin_hint", "点击重新读取从 C3 获取当前生效的管脚配置。" },
                 { "btn_reload", "从 C3 读取" }, { "btn_savepins", "保存并重启 C3" },
                 { "sec_gen", "常规与性能设置" }, { "lbl_lang", "界面语言:" },
@@ -144,6 +149,8 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "Файл прошивки:" }, { "lbl_base", "Адрес (.bin):" }, { "btn_flash", "Прошить" },
                 { "lbl_raddr", "Адрес:" }, { "lbl_rsize", "Размер:" }, { "lbl_rfile", "Файл:" }, { "btn_saveas", "Сохранить..." },
                 { "btn_read", "Считать Flash" }, { "btn_conv", "Конверт .bin/.hex" }, { "btn_clone", "Прошить дамп на плату" },
+                { "btn_unlock", "Снять RDP (Стирание)" },
+                { "unlock_confirm", "Снять защиту чтения STM32H7 (RDP Level 1 -> 0)?\n\nВНИМАНИЕ: Это вызовет полное стирание Flash (Mass Erase), включая Bootloader!\n\nПродолжить?" },
                 { "sec_pins", "Настройка пинов GPIO ESP32-C3 (NVS)" }, { "pin_hint", "Нажмите Считать для загрузки пинов с ESP32-C3." },
                 { "btn_reload", "Считать с C3" }, { "btn_savepins", "Сохранить и перезагрузить" },
                 { "sec_gen", "Общие настройки" }, { "lbl_lang", "Язык интерфейса:" },
@@ -163,6 +170,8 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "ファイル:" }, { "lbl_base", "開始アドレス (.bin):" }, { "btn_flash", "書込開始" },
                 { "lbl_raddr", "開始アドレス:" }, { "lbl_rsize", "サイズ:" }, { "lbl_rfile", "保存先:" }, { "btn_saveas", "保存先..." },
                 { "btn_read", "Flash 読出" }, { "btn_conv", ".bin / .hex 変換" }, { "btn_clone", "別ボードへ複製書込" },
+                { "btn_unlock", "RDP 解除 (全消去)" },
+                { "unlock_confirm", "STM32H7 の読出保護 (RDP Level 1 -> 0) を解除しますか？\n\n警告：チップ全体が消去 (Mass Erase) され、Bootloader も消去されます。\n\n続行しますか？" },
                 { "sec_pins", "ESP32-C3 GPIO ピン再割当 (NVS 保存)" }, { "pin_hint", "再読込を押して現在のピン設定を取得します。" },
                 { "btn_reload", "C3 から読込" }, { "btn_savepins", "保存して C3 再起動" },
                 { "sec_gen", "一般・パフォーマンス設定" }, { "lbl_lang", "表示言語:" },
@@ -182,6 +191,8 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "Firmware-Datei:" }, { "lbl_base", "Basisadresse (.bin):" }, { "btn_flash", "Flashen" },
                 { "lbl_raddr", "Startadresse:" }, { "lbl_rsize", "Größe:" }, { "lbl_rfile", "Exportdatei:" }, { "btn_saveas", "Speichern..." },
                 { "btn_read", "Flash lesen" }, { "btn_conv", ".bin / .hex Export" }, { "btn_clone", "Dump auf Ziel flashen" },
+                { "btn_unlock", "RDP entsperren (Löschen)" },
+                { "unlock_confirm", "STM32H7 Leseschutz (RDP Level 1 -> 0) aufheben?\n\nWARNUNG: Dies löst ein vollständiges Mass Erase inklusive Bootloader aus!\n\nFortfahren?" },
                 { "sec_pins", "ESP32-C3 GPIO-Belegung (NVS)" }, { "pin_hint", "Neu laden klicken, um aktive Pins vom C3 zu lesen." },
                 { "btn_reload", "Von C3 laden" }, { "btn_savepins", "Speichern & Neustart" },
                 { "sec_gen", "Allgemein & Leistung" }, { "lbl_lang", "Sprache:" },
@@ -201,6 +212,8 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "Archivo:" }, { "lbl_base", "Dir. Base (.bin):" }, { "btn_flash", "Flashear" },
                 { "lbl_raddr", "Dir. Inicio:" }, { "lbl_rsize", "Tamaño:" }, { "lbl_rfile", "Archivo:" }, { "btn_saveas", "Guardar..." },
                 { "btn_read", "Leer Flash" }, { "btn_conv", "Exportar .bin/.hex" }, { "btn_clone", "Flashear copia al destino" },
+                { "btn_unlock", "Desbloquear RDP (Borrado)" },
+                { "unlock_confirm", "¿Desbloquear protección RDP de STM32H7 (Nivel 1 -> 0)?\n\nADVERTENCIA: Esto borrará toda la memoria Flash (Mass Erase), incluido el Bootloader.\n\n¿Continuar?" },
                 { "sec_pins", "Remapeo GPIO ESP32-C3 (NVS)" }, { "pin_hint", "Pulse Recargar para leer los pines actuales del C3." },
                 { "btn_reload", "Leer del C3" }, { "btn_savepins", "Guardar y reiniciar" },
                 { "sec_gen", "General y Rendimiento" }, { "lbl_lang", "Idioma:" },
@@ -902,17 +915,25 @@ namespace C3DAPLinkTray
             cardMcu.Child = mcuStack;
             g.Children.Add(cardMcu);
 
-            // Middle: Segmented Flash / Read & Clone
+            // Middle: Segmented Flash / Read & Clone + Unlock RDP
             var midStack = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             Grid.SetRow(midStack, 1);
-            var tabBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            var tabGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var tabBar = new StackPanel { Orientation = Orientation.Horizontal };
             _btnTabFlash = BindB(new Button { Style = (Style)Resources["PrimaryBtn"] }, "tab_flash");
             _btnTabRead = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "tab_read");
             _btnTabFlash.Click += (s, e) => SwitchFlashTab(false);
             _btnTabRead.Click += (s, e) => SwitchFlashTab(true);
             tabBar.Children.Add(_btnTabFlash);
             tabBar.Children.Add(_btnTabRead);
-            midStack.Children.Add(tabBar);
+            _btnUnlockRdp = BindB(new Button { Style = (Style)Resources["DangerBtn"] }, "btn_unlock");
+            _btnUnlockRdp.Click += (s, e) => ExecuteUnlockRdp();
+            Grid.SetColumn(_btnUnlockRdp, 1);
+            tabGrid.Children.Add(tabBar);
+            tabGrid.Children.Add(_btnUnlockRdp);
+            midStack.Children.Add(tabGrid);
 
             // Panel A: Flash
             _panelFlash = new Border { Style = (Style)Resources["CardStyle"] };
@@ -1543,6 +1564,7 @@ namespace C3DAPLinkTray
                 _btnDoRead.IsEnabled = !busy;
                 _btnDoConvert.IsEnabled = !busy;
                 _btnDoClone.IsEnabled = !busy;
+                _btnUnlockRdp.IsEnabled = !busy;
             }));
         }
 
@@ -1627,6 +1649,18 @@ namespace C3DAPLinkTray
             string pyArgs = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}{4}{5}",
                 script, fw, _app.DeviceIp, tgt, baseArg, GetPackArg());
             RunPyocdAction(pyArgs, banner, true);
+        }
+
+        private void ExecuteUnlockRdp()
+        {
+            SaveFlashUiState();
+            if (MessageBox.Show(UT("unlock_confirm"), UT("btn_unlock"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "stm32h743xx" : _cmbTarget.Text.Trim();
+            string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
+            string pyArgs = string.Format("-u \"{0}\" unlock --ip {1} -t {2}{3}",
+                script, _app.DeviceIp, tgt, GetPackArg());
+            RunPyocdAction(pyArgs, "UNLOCK RDP", true);
         }
 
         private void ExecuteReadFlash()
