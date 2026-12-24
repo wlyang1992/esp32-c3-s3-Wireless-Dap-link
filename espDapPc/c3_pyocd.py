@@ -238,45 +238,79 @@ def load_default_ip() -> str:
 
 
 def boost_flash_page_size(target):
-    """Boost small (e.g. 1 KB) internal Flash page_size up to 32 KB when double-buffer RAM allows.
-    Reduces Wi-Fi SWD round-trips by up to 32x during pyOCD flashing."""
+    """Boost small (e.g. 1 KB) internal Flash page_size up to 32 KB when RAM allows,
+    and report whether on-chip CRC32 analyzer is supported."""
+    has_analyzer = False
     for region in target.memory_map:
         if not region.is_flash:
             continue
+        fl = getattr(region, "flash", None)
+        if fl is None or not getattr(fl, "flash_algo", None):
+            continue
+        if getattr(fl, "use_analyzer", False):
+            has_analyzer = True
         if not (0x08000000 <= region.start < 0x09000000):
             continue
-        fl = getattr(region, "flash", None)
-        if fl is None or not getattr(fl, "page_buffers", None):
-            continue
-        subregions = list(region.submap) if getattr(region, "submap", None) else [region]
-        bufs = fl.page_buffers
-        ram = target.memory_map.get_region_for_address(bufs[0])
-        if ram is None:
-            continue
-        ram_end = ram.end + 1
-        if len(bufs) >= 2:
-            avail = min(abs(bufs[0] - bufs[1]), ram_end - max(bufs))
-        else:
-            avail = ram_end - bufs[0]
-        if avail < 8192:
+
+        load_addr = fl.flash_algo.get("load_address", 0)
+        end_algo = getattr(fl, "end_flash_algo", 0)
+        end_stack = getattr(fl, "end_stack", 0) or fl.flash_algo.get("end_stack", 0)
+        ram = target.memory_map.get_region_for_address(load_addr)
+        if ram is None or not end_algo:
             continue
 
+        sec_info = fl.get_sector_info(region.start)
+        page_info = fl.get_page_info(region.start)
+        blk = sec_info.size if sec_info else (region.blocksize or 0)
+        old_ps = (page_info.size if page_info else 0) or fl.flash_algo.get("min_program_length", 1024)
+        if blk < 16384 or old_ps <= 0 or old_ps >= 32768:
+            continue
+
+        # Check space above loaded algo in RAM vs space below load_addr (keeping 4 KB stack)
+        code_end_aligned = (end_algo + 15) & ~0xF
+        above_space = max(0, (ram.end + 1) - code_end_aligned)
+        below_space = max(0, load_addr - (end_stack + 4096)) if end_stack else 0
+
+        def best_ps(space_bytes):
+            max_sz = min(32768, blk, space_bytes // 2)
+            ps = old_ps
+            while ps * 2 <= max_sz and (blk % (ps * 2) == 0):
+                ps *= 2
+            return ps
+
+        ps_above = best_ps(above_space)
+        ps_below = best_ps(below_space)
+        if ps_above >= ps_below and ps_above > old_ps:
+            new_ps = ps_above
+            buf1 = code_end_aligned
+            buf2 = buf1 + new_ps
+            fl.page_buffers = [buf1, buf2]
+            fl.flash_algo["page_buffers"] = [buf1, buf2]
+            fl.double_buffer_supported = True
+        elif ps_below > old_ps:
+            new_ps = ps_below
+            buf1 = (load_addr - new_ps) & ~0xF
+            buf2 = (buf1 - new_ps) & ~0xF
+            fl.page_buffers = [buf1, buf2]
+            fl.flash_algo["page_buffers"] = [buf1, buf2]
+            fl.begin_stack = buf2
+            fl.flash_algo["begin_stack"] = buf2
+            fl.double_buffer_supported = True
+        else:
+            continue
+
+        subregions = list(region.submap) if getattr(region, "submap", None) else [region]
         for sub in subregions:
-            old_ps = sub.page_size or fl.flash_algo.get("min_program_length", 1024)
-            blk = sub.blocksize or region.blocksize or 0
-            if blk < 16384 or old_ps <= 0 or old_ps >= 32768:
-                continue
-            max_sz = min(32768, blk, avail)
-            new_ps = old_ps
-            while new_ps * 2 <= max_sz and (blk % (new_ps * 2) == 0):
-                new_ps *= 2
-            if new_ps > old_ps:
-                sub._attributes["page_size"] = new_ps
-                print(
-                    f"[C3-pyOCD] Wireless Turbo: {sub.name} page_size {old_ps} B -> {new_ps} B "
-                    f"({len(bufs)}x buffer in RAM)",
-                    flush=True,
-                )
+            sub._attributes["page_size"] = new_ps
+        region._attributes["page_size"] = new_ps
+        if getattr(region, "flm", None) is not None and hasattr(region.flm, "page_size"):
+            region.flm.page_size = new_ps
+        print(
+            f"[C3-pyOCD] Wireless Turbo: {region.name} page_size {old_ps} B -> {new_ps} B "
+            f"(2x double-buf @ 0x{fl.page_buffers[0]:08X}/0x{fl.page_buffers[1]:08X})",
+            flush=True,
+        )
+    return has_analyzer
 
 
 def open_session(args) -> Session:
@@ -559,7 +593,9 @@ def main():
                 except Exception:
                     pass
 
-            boost_flash_page_size(target)
+            has_analyzer = boost_flash_page_size(target)
+            if not has_analyzer:
+                print("[C3-pyOCD] Pack has no on-chip CRC analyzer -> skipping slow Wi-Fi pre-read (direct sector erase).", flush=True)
             print(f"[C3-pyOCD] Flashing {args.file} ...", flush=True)
             state = {"phase": "ERASE", "last": -1}
 
@@ -587,9 +623,9 @@ def main():
                 programmer.program(args.file, base_address=args.base_address)
 
             try:
-                do_program(True)
+                do_program(has_analyzer)
             except Exception as e:
-                if "TransferFaultError" in type(e).__name__ or "FAULT ACK" in str(e):
+                if has_analyzer and ("TransferFaultError" in type(e).__name__ or "FAULT ACK" in str(e)):
                     print("[C3-pyOCD] Detected Flash read FAULT (e.g. STM32H7 ECC error on half-written sector).", flush=True)
                     print("[C3-pyOCD] Retrying with direct sector erase (smart_flash=False)...", flush=True)
                     do_program(False)
