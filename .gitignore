@@ -14,6 +14,10 @@ dependencies.lock
 # PC Tool runtime & archives
 espDapPc/config.txt
 espDapPc/pyocd_gdb.pid
+espDapPc/flash_dump.hex
+espDapPc/__pycache__/
+__pycache__/
+*.pyc
 *.rar
 *.zip
 *.log

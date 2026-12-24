@@ -370,6 +370,9 @@ namespace C3DAPLinkTray
                         <Trigger Property='IsMouseOver' Value='True'>
                             <Setter TargetName='bd' Property='Background' Value='#B91C1C'/>
                         </Trigger>
+                        <Trigger Property='IsEnabled' Value='False'>
+                            <Setter TargetName='bd' Property='Opacity' Value='0.45'/>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

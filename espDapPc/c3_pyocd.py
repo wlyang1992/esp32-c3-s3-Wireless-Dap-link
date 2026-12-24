@@ -467,7 +467,7 @@ def flash_via_vendor_0x88(session, target, file_path: str, base_address=None, ch
     last_erase_pct = -1
     last_prog_pct = -1
 
-    for (region, chunks), secs in zip(region_jobs, all_region_sectors):
+    def setup_region_algo(region):
         fl = region.flash
         algo = fl.flash_algo
         ins = algo["instructions"]
@@ -485,39 +485,41 @@ def flash_via_vendor_0x88(session, target, file_path: str, base_address=None, ch
         min_prog = max(32, algo.get("min_program_length", 1024))
         page_sz = max(min_prog, fl.get_page_info(region.start).size)
 
+        resp_win = vc.call(vc.EL_OUTSTANDING_CONFIGURE, struct.pack("<H", 4))
+        window = struct.unpack_from("<H", resp_win, 1)[0] if len(resp_win) >= 3 else 4
+        window = max(1, min(window, 4))
+
+        desc = struct.pack(
+            "<IIIIIIIBBBB",
+            break_ptr, sp, sb, pc_prog_page, 0, pc_erase_sec, ram_buf, 0xFF, 0, 0, 0
+        )
+        off = 0
+        first = True
+        while off < len(algo_bytes) or first:
+            max_chunk = 1280 if not first else 1240
+            part = algo_bytes[off:off + max_chunk]
+            is_last = (off + len(part)) >= len(algo_bytes)
+            flags = (0x80 if first else 0) | (0x40 if is_last else 0)
+            payload = struct.pack("<II", flags, load_addr + off) + (desc if first else b"") + part
+            vc.call(vc.EL_FLASHOS_LOAD_ALGORITHM, payload)
+            off += len(part)
+            first = False
+
+        def exec_fn(pc, r0=0, r1=0, r2=0, r3=0):
+            if pc == 0xFFFFFFFF or pc == 0xFFFFFFFE:
+                return
+            vc.call(
+                vc.EL_FLASHOS_EXECUTE_FUNCTION,
+                struct.pack("<IIIIIIII", r0, r1, r2, r3, pc & ~1, sb, sp, break_ptr),
+            )
+
+        return window, min_prog, page_sz, pc_init, pc_uninit, pc_erase_all, exec_fn
+
+    # Phase 1: Erase ALL touched regions first (ERASE_PROGRESS 0% -> 100%)
+    for (region, _chunks), secs in zip(region_jobs, all_region_sectors):
         vc.call(vc.EL_VENDOR_SCOPE_ENTER)
         try:
-            # Enable 4-packet outstanding window on ESP32-C3
-            resp_win = vc.call(vc.EL_OUTSTANDING_CONFIGURE, struct.pack("<H", 4))
-            window = struct.unpack_from("<H", resp_win, 1)[0] if len(resp_win) >= 3 else 4
-            window = max(1, min(window, 4))
-
-            # 1. Load FlashOS algorithm into target RAM
-            desc = struct.pack(
-                "<IIIIIIIBBBB",
-                break_ptr, sp, sb, pc_prog_page, 0, pc_erase_sec, ram_buf, 0xFF, 0, 0, 0
-            )
-            off = 0
-            first = True
-            while off < len(algo_bytes) or first:
-                max_chunk = 1280 if not first else 1240
-                part = algo_bytes[off:off + max_chunk]
-                is_last = (off + len(part)) >= len(algo_bytes)
-                flags = (0x80 if first else 0) | (0x40 if is_last else 0)
-                payload = struct.pack("<II", flags, load_addr + off) + (desc if first else b"") + part
-                vc.call(vc.EL_FLASHOS_LOAD_ALGORITHM, payload)
-                off += len(part)
-                first = False
-
-            def exec_fn(pc, r0=0, r1=0, r2=0, r3=0):
-                if pc == 0xFFFFFFFF or pc == 0xFFFFFFFE:
-                    return
-                vc.call(
-                    vc.EL_FLASHOS_EXECUTE_FUNCTION,
-                    struct.pack("<IIIIIIII", r0, r1, r2, r3, pc & ~1, sb, sp, break_ptr),
-                )
-
-            # 2. Erase phase (Init fnc=1 -> EraseSector / EraseChip -> UnInit fnc=1)
+            _, _, _, pc_init, pc_uninit, pc_erase_all, exec_fn = setup_region_algo(region)
             exec_fn(pc_init, region.start, 0, 1, 0)
             if chip_erase and pc_erase_all != 0xFFFFFFFF:
                 exec_fn(pc_erase_all)
@@ -532,29 +534,47 @@ def flash_via_vendor_0x88(session, target, file_path: str, base_address=None, ch
                         last_erase_pct = pct
                         print(f"ERASE_PROGRESS:{pct}", flush=True)
             exec_fn(pc_uninit, 1, 0, 0, 0)
+        finally:
+            try:
+                vc.call(vc.EL_VENDOR_SCOPE_EXIT)
+            except Exception:
+                pass
+    print("ERASE_PROGRESS:100", flush=True)
 
-            # 3. Program phase (Init fnc=2 -> Pipelined 0x07 ProgramPage -> UnInit fnc=2)
+    # Phase 2: Program ALL regions with merged page map (PROG_PROGRESS 0% -> 100%)
+    for region, chunks in region_jobs:
+        vc.call(vc.EL_VENDOR_SCOPE_ENTER)
+        try:
+            window, min_prog, page_sz, pc_init, pc_uninit, _, exec_fn = setup_region_algo(region)
             t_prog0 = time.time()
             exec_fn(pc_init, region.start, 0, 2, 0)
 
-            # Build min_prog-aligned pages up to page_sz
-            pages = []
+            # Merge all chunks by page_sz boundary first so non-contiguous segments
+            # sharing the same page never overwrite each other with 0xFF padding.
+            page_map = {}  # page_base -> [bytearray(page_sz), max_used_offset, real_bytes]
             for c_addr, c_data in chunks:
                 p_off = 0
                 while p_off < len(c_data):
                     addr = c_addr + p_off
-                    aligned_addr = (addr // min_prog) * min_prog
-                    lead = addr - aligned_addr
-                    # Align end to page_sz boundary
-                    next_boundary = ((aligned_addr // page_sz) + 1) * page_sz
-                    max_data = (next_boundary - aligned_addr) - lead
-                    take = min(len(c_data) - p_off, max_data)
-                    raw = (b"\xFF" * lead) + c_data[p_off:p_off + take]
-                    rem = len(raw) % min_prog
-                    if rem:
-                        raw += b"\xFF" * (min_prog - rem)
-                    pages.append((aligned_addr, raw, take))
+                    p_base = (addr // page_sz) * page_sz
+                    in_page = addr - p_base
+                    take = min(len(c_data) - p_off, page_sz - in_page)
+                    entry = page_map.get(p_base)
+                    if entry is None:
+                        entry = [bytearray(b"\xFF") * page_sz, 0, 0]
+                        page_map[p_base] = entry
+                    entry[0][in_page:in_page + take] = c_data[p_off:p_off + take]
+                    if in_page + take > entry[1]:
+                        entry[1] = in_page + take
+                    entry[2] += take
                     p_off += take
+
+            pages = []
+            for p_base in sorted(page_map.keys()):
+                buf, max_end, real_len = page_map[p_base]
+                aligned_len = ((max_end + min_prog - 1) // min_prog) * min_prog
+                aligned_len = min(page_sz, max(min_prog, aligned_len))
+                pages.append((p_base, bytes(buf[:aligned_len]), real_len))
 
             in_flight = 0
             pending_bytes_q = deque()
