@@ -679,6 +679,9 @@ def main():
     p_unlock = sub.add_parser("unlock", help="Unlock STM32H7 RDP Level 1 -> Level 0 (triggers full Mass Erase)")
     add_common(p_unlock)
 
+    p_erase = sub.add_parser("erase", help="Full chip erase (erases all Flash banks)")
+    add_common(p_erase)
+
     p_conv = sub.add_parser("convert", help="Convert between .bin and .hex")
     p_conv.add_argument("in_file", help="Input .bin or .hex file")
     p_conv.add_argument("out_file", help="Output .bin or .hex file")
@@ -878,6 +881,37 @@ def main():
             print("ERASE_PROGRESS:100", flush=True)
             print("PROG_PROGRESS:100", flush=True)
             print("[C3-pyOCD] RDP Level 1 UNLOCKED successfully! Chip is now blank (RDP Level 0 = 0xAA).", flush=True)
+            return
+
+        if args.cmd == "erase":
+            from pyocd.flash.eraser import FlashEraser
+            print("[C3-pyOCD] Resetting & halting target before chip erase...", flush=True)
+            try:
+                target.reset_and_halt()
+            except Exception as e:
+                print(f"[C3-pyOCD] Note: reset_and_halt skipped ({e}), halting core...", flush=True)
+                target.halt()
+
+            if "stm32h7" in args.target.lower():
+                try:
+                    optsr = target.read32(0x5200201C)
+                    rdp = (optsr >> 8) & 0xFF
+                    if rdp != 0xAA:
+                        print(f"[ERROR] STM32H7 Read-Out Protection is ENABLED (OPTSR=0x{optsr:08X}, RDP=0x{rdp:02X} != 0xAA)!", flush=True)
+                        print("[ERROR] Use 'Unlock RDP (Mass Erase)' instead to unlock and erase the chip.", flush=True)
+                        sys.exit(2)
+                except Exception:
+                    pass
+
+            print("[C3-pyOCD] Executing FULL CHIP ERASE (all Flash banks)...", flush=True)
+            print("ERASE_PROGRESS:15", flush=True)
+            t0 = time.time()
+            eraser = FlashEraser(session, FlashEraser.Mode.CHIP)
+            eraser.erase()
+            dt = time.time() - t0
+            print("ERASE_PROGRESS:100", flush=True)
+            print("PROG_PROGRESS:100", flush=True)
+            print(f"[C3-pyOCD] Full chip erase complete in {dt:.2f}s!", flush=True)
             return
 
         if args.cmd == "flash":

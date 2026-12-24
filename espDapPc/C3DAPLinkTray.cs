@@ -610,6 +610,7 @@ namespace C3DAPLinkTray
         private string _pyocdReadAddr = "0x08000000";
         private string _pyocdReadSize = "0x20000 (128 KB)";
         private string _pyocdReadFile = "";
+        private int _pyocdFreq = 10000000;
         private volatile bool _isConnected = false;
         private volatile bool _running = true;
         private volatile bool _forceReconnect = false;
@@ -634,6 +635,7 @@ namespace C3DAPLinkTray
         internal string PyocdReadAddr { get { return _pyocdReadAddr; } }
         internal string PyocdReadSize { get { return _pyocdReadSize; } }
         internal string PyocdReadFile { get { return _pyocdReadFile; } }
+        internal int PyocdFreq { get { return _pyocdFreq; } }
         internal List<DeviceProfile> Devices { get { return _devices; } }
         internal List<string[]> DiscoverLanDevices() { return DiscoverDevicesInLan(); }
 
@@ -765,7 +767,7 @@ namespace C3DAPLinkTray
             if (_workMode != "pyocd") TriggerReconnect();
         }
 
-        internal void UpdatePyocdConfig(string file, string pack, string target, string baseAddr, string readAddr, string readSize, string readFile)
+        internal void UpdatePyocdConfig(string file, string pack, string target, string baseAddr, string readAddr, string readSize, string readFile, int freq)
         {
             _pyocdFile = file ?? "";
             _pyocdPack = pack ?? "";
@@ -774,6 +776,7 @@ namespace C3DAPLinkTray
             if (!string.IsNullOrWhiteSpace(readAddr)) _pyocdReadAddr = readAddr;
             if (!string.IsNullOrWhiteSpace(readSize)) _pyocdReadSize = readSize;
             if (!string.IsNullOrWhiteSpace(readFile)) _pyocdReadFile = readFile;
+            if (freq >= 100000 && freq <= 20000000) _pyocdFreq = freq;
             SaveConfig();
         }
 
@@ -1158,6 +1161,12 @@ namespace C3DAPLinkTray
                         _pyocdReadSize = line.Substring(10).Trim();
                     else if (line.StartsWith("read_file="))
                         _pyocdReadFile = line.Substring(10).Trim();
+                    else if (line.StartsWith("pyocd_freq="))
+                    {
+                        int f;
+                        if (int.TryParse(line.Substring(11).Trim(), out f) && f >= 100000 && f <= 20000000)
+                            _pyocdFreq = f;
+                    }
                     else if (line.StartsWith("device="))
                     {
                         string[] parts = line.Substring(7).Split('|');
@@ -1193,8 +1202,8 @@ namespace C3DAPLinkTray
             {
                 var sb = new StringBuilder();
                 sb.AppendFormat(
-                    "ip={0}\nlang={1}\nvendor={2}\nmode={3}\nkeil_dir={4}\npyocd_target={5}\npyocd_file={6}\npyocd_pack={7}\npyocd_base={8}\nread_addr={9}\nread_size={10}\nread_file={11}\n",
-                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack, _pyocdBaseAddr, _pyocdReadAddr, _pyocdReadSize, _pyocdReadFile);
+                    "ip={0}\nlang={1}\nvendor={2}\nmode={3}\nkeil_dir={4}\npyocd_target={5}\npyocd_file={6}\npyocd_pack={7}\npyocd_base={8}\nread_addr={9}\nread_size={10}\nread_file={11}\npyocd_freq={12}\n",
+                    _deviceIp, I18n.CurrentLang, _vendorFastMode ? 1 : 0, _workMode, _keilRootDir, _pyocdTarget, _pyocdFile, _pyocdPack, _pyocdBaseAddr, _pyocdReadAddr, _pyocdReadSize, _pyocdReadFile, _pyocdFreq);
                 foreach (var dev in _devices)
                 {
                     sb.AppendFormat("device={0}|{1}|{2}\n",
@@ -2224,8 +2233,8 @@ namespace C3DAPLinkTray
                     }
                     try
                     {
-                        string args = string.Format("-u \"{0}\" gdb --ip {1} -t {2} --port 3333",
-                            pyScript, ipCopy, targetName);
+                        string args = string.Format("-u \"{0}\" gdb --ip {1} -t {2} -f {3} --port 3333",
+                            pyScript, ipCopy, targetName, _pyocdFreq);
                         if (!string.IsNullOrWhiteSpace(packCopy) && (File.Exists(packCopy) || Directory.Exists(packCopy)))
                         {
                             args += string.Format(" --pack \"{0}\"", packCopy);

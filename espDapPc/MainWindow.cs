@@ -54,6 +54,7 @@ namespace C3DAPLinkTray
         // Flash & Read controls
         private ComboBox _cmbPack;
         private ComboBox _cmbTarget;
+        private ComboBox _cmbSwdFreq;
         private TextBlock _lblPackInfo;
         private Button _btnTabFlash;
         private Button _btnTabRead;
@@ -74,7 +75,9 @@ namespace C3DAPLinkTray
         private Button _btnDoRead;
         private Button _btnDoConvert;
         private Button _btnDoClone;
+        private Button _btnChipErase;
         private Button _btnUnlockRdp;
+        private readonly int[] _swdFreqVals = { 20000000, 16000000, 10000000, 8000000, 4000000, 2000000, 1000000 };
         private List<string> _packLabels = new List<string>();
         private List<string> _packPaths = new List<string>();
         private bool _suppressFlashEvents = true;
@@ -108,7 +111,9 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "Firmware File:" }, { "lbl_base", "Base Addr (.bin):" }, { "btn_flash", "Start Flash" },
                 { "lbl_raddr", "Start Addr:" }, { "lbl_rsize", "Size:" }, { "lbl_rfile", "Export File:" }, { "btn_saveas", "Save As..." },
                 { "btn_read", "Read Flash" }, { "btn_conv", "Export .bin / .hex" }, { "btn_clone", "Flash Dump to Target" },
-                { "btn_unlock", "Unlock RDP (Mass Erase)" },
+                { "btn_unlock", "Unlock RDP" },
+                { "btn_erase", "Chip Erase" },
+                { "erase_confirm", "Execute FULL CHIP ERASE on the target MCU?\n\nWARNING: All Flash banks including Bootloader at 0x08000000 will be erased!\n\nContinue?" },
                 { "unlock_confirm", "Unlock STM32H7 Read-Out Protection (RDP Level 1 -> Level 0)?\n\nWARNING: This triggers a hardware FULL CHIP MASS ERASE!\nAll Flash contents including the Bootloader at 0x08000000 will be wiped.\n\nContinue?" },
                 { "sec_pins", "Live ESP32-C3 SuperMini GPIO Remapping (NVS Persistent)" }, { "pin_hint", "Click Reload to fetch active pins from ESP32-C3." },
                 { "btn_reload", "Reload from C3" }, { "btn_savepins", "Save & Reboot C3" },
@@ -129,7 +134,9 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "固件文件:" }, { "lbl_base", "起始地址 (.bin):" }, { "btn_flash", "开始烧录" },
                 { "lbl_raddr", "起始地址:" }, { "lbl_rsize", "长度:" }, { "lbl_rfile", "导出文件:" }, { "btn_saveas", "另存为..." },
                 { "btn_read", "读取 Flash" }, { "btn_conv", "转存 .bin / .hex" }, { "btn_clone", "烧录此备份到目标板" },
-                { "btn_unlock", "解除读保护 (全片擦除)" },
+                { "btn_unlock", "解除读保护" },
+                { "btn_erase", "全片擦除" },
+                { "erase_confirm", "确定要执行全片擦除（Chip Erase）吗？\n\n警告：芯片所有 Flash Bank（包含 0x08000000 处的 Bootloader）都将被彻底清空！\n\n是否继续？" },
                 { "unlock_confirm", "确定要解除 STM32H7 读保护（RDP Level 1 → Level 0）吗？\n\n警告：芯片硬件将执行全片擦除（Mass Erase）！\n0x08000000 处的 Bootloader 及内部 Flash 所有数据都将被清空。\n\n请确认已备好 Bootloader 固件后再继续。" },
                 { "sec_pins", "ESP32-C3 SuperMini 硬件管脚动态重映射（NVS 掉电保存）" }, { "pin_hint", "点击重新读取从 C3 获取当前生效的管脚配置。" },
                 { "btn_reload", "从 C3 读取" }, { "btn_savepins", "保存并重启 C3" },
@@ -150,7 +157,9 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "Файл прошивки:" }, { "lbl_base", "Адрес (.bin):" }, { "btn_flash", "Прошить" },
                 { "lbl_raddr", "Адрес:" }, { "lbl_rsize", "Размер:" }, { "lbl_rfile", "Файл:" }, { "btn_saveas", "Сохранить..." },
                 { "btn_read", "Считать Flash" }, { "btn_conv", "Конверт .bin/.hex" }, { "btn_clone", "Прошить дамп на плату" },
-                { "btn_unlock", "Снять RDP (Стирание)" },
+                { "btn_unlock", "Снять RDP" },
+                { "btn_erase", "Стереть чип" },
+                { "erase_confirm", "Выполнить полное стирание Flash (Chip Erase)?\n\nВНИМАНИЕ: Все банки Flash, включая Bootloader, будут стёрты!\n\nПродолжить?" },
                 { "unlock_confirm", "Снять защиту чтения STM32H7 (RDP Level 1 -> 0)?\n\nВНИМАНИЕ: Это вызовет полное стирание Flash (Mass Erase), включая Bootloader!\n\nПродолжить?" },
                 { "sec_pins", "Настройка пинов GPIO ESP32-C3 (NVS)" }, { "pin_hint", "Нажмите Считать для загрузки пинов с ESP32-C3." },
                 { "btn_reload", "Считать с C3" }, { "btn_savepins", "Сохранить и перезагрузить" },
@@ -171,7 +180,9 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "ファイル:" }, { "lbl_base", "開始アドレス (.bin):" }, { "btn_flash", "書込開始" },
                 { "lbl_raddr", "開始アドレス:" }, { "lbl_rsize", "サイズ:" }, { "lbl_rfile", "保存先:" }, { "btn_saveas", "保存先..." },
                 { "btn_read", "Flash 読出" }, { "btn_conv", ".bin / .hex 変換" }, { "btn_clone", "別ボードへ複製書込" },
-                { "btn_unlock", "RDP 解除 (全消去)" },
+                { "btn_unlock", "RDP 解除" },
+                { "btn_erase", "全消去" },
+                { "erase_confirm", "チップ全体の消去 (Chip Erase) を実行しますか？\n\n警告：Bootloader を含む全 Flash 領域が消去されます。\n\n続行しますか？" },
                 { "unlock_confirm", "STM32H7 の読出保護 (RDP Level 1 -> 0) を解除しますか？\n\n警告：チップ全体が消去 (Mass Erase) され、Bootloader も消去されます。\n\n続行しますか？" },
                 { "sec_pins", "ESP32-C3 GPIO ピン再割当 (NVS 保存)" }, { "pin_hint", "再読込を押して現在のピン設定を取得します。" },
                 { "btn_reload", "C3 から読込" }, { "btn_savepins", "保存して C3 再起動" },
@@ -192,7 +203,9 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "Firmware-Datei:" }, { "lbl_base", "Basisadresse (.bin):" }, { "btn_flash", "Flashen" },
                 { "lbl_raddr", "Startadresse:" }, { "lbl_rsize", "Größe:" }, { "lbl_rfile", "Exportdatei:" }, { "btn_saveas", "Speichern..." },
                 { "btn_read", "Flash lesen" }, { "btn_conv", ".bin / .hex Export" }, { "btn_clone", "Dump auf Ziel flashen" },
-                { "btn_unlock", "RDP entsperren (Löschen)" },
+                { "btn_unlock", "RDP entsperren" },
+                { "btn_erase", "Chip löschen" },
+                { "erase_confirm", "Vollständiges Chip Erase ausführen?\n\nWARNUNG: Alle Flash-Bänke inklusive Bootloader werden gelöscht!\n\nFortfahren?" },
                 { "unlock_confirm", "STM32H7 Leseschutz (RDP Level 1 -> 0) aufheben?\n\nWARNUNG: Dies löst ein vollständiges Mass Erase inklusive Bootloader aus!\n\nFortfahren?" },
                 { "sec_pins", "ESP32-C3 GPIO-Belegung (NVS)" }, { "pin_hint", "Neu laden klicken, um aktive Pins vom C3 zu lesen." },
                 { "btn_reload", "Von C3 laden" }, { "btn_savepins", "Speichern & Neustart" },
@@ -213,7 +226,9 @@ namespace C3DAPLinkTray
                 { "lbl_fw", "Archivo:" }, { "lbl_base", "Dir. Base (.bin):" }, { "btn_flash", "Flashear" },
                 { "lbl_raddr", "Dir. Inicio:" }, { "lbl_rsize", "Tamaño:" }, { "lbl_rfile", "Archivo:" }, { "btn_saveas", "Guardar..." },
                 { "btn_read", "Leer Flash" }, { "btn_conv", "Exportar .bin/.hex" }, { "btn_clone", "Flashear copia al destino" },
-                { "btn_unlock", "Desbloquear RDP (Borrado)" },
+                { "btn_unlock", "Desbloq. RDP" },
+                { "btn_erase", "Borrar chip" },
+                { "erase_confirm", "¿Ejecutar borrado completo (Chip Erase)?\n\nADVERTENCIA: Se borrarán todos los bancos Flash incluido el Bootloader.\n\n¿Continuar?" },
                 { "unlock_confirm", "¿Desbloquear protección RDP de STM32H7 (Nivel 1 -> 0)?\n\nADVERTENCIA: Esto borrará toda la memoria Flash (Mass Erase), incluido el Bootloader.\n\n¿Continuar?" },
                 { "sec_pins", "Remapeo GPIO ESP32-C3 (NVS)" }, { "pin_hint", "Pulse Recargar para leer los pines actuales del C3." },
                 { "btn_reload", "Leer del C3" }, { "btn_savepins", "Guardar y reiniciar" },
@@ -906,20 +921,31 @@ namespace C3DAPLinkTray
 
             var r2 = new Grid();
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
             r2.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center }, "lbl_mcu"));
             _cmbTarget = new ComboBox { IsEditable = true };
             Grid.SetColumn(_cmbTarget, 1);
-            _lblPackInfo = new TextBlock { Foreground = Hex("#60A5FA"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), FontSize = 12 };
+            _lblPackInfo = new TextBlock { Foreground = Hex("#60A5FA"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0), FontSize = 12 };
             Grid.SetColumn(_lblPackInfo, 2);
+            var lblSwdClk = new TextBlock { Text = "SWD:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+            Grid.SetColumn(lblSwdClk, 3);
+            _cmbSwdFreq = new ComboBox();
+            foreach (int f in _swdFreqVals) _cmbSwdFreq.Items.Add((f / 1000000) + " MHz");
+            _cmbSwdFreq.SelectedIndex = 2; // 10 MHz default
+            _cmbSwdFreq.SelectionChanged += (s, e) => SaveFlashUiState();
+            Grid.SetColumn(_cmbSwdFreq, 4);
             r2.Children.Add(_cmbTarget);
             r2.Children.Add(_lblPackInfo);
+            r2.Children.Add(lblSwdClk);
+            r2.Children.Add(_cmbSwdFreq);
             mcuStack.Children.Add(r2);
             cardMcu.Child = mcuStack;
             g.Children.Add(cardMcu);
 
-            // Middle: Segmented Flash / Read & Clone + Unlock RDP
+            // Middle: Segmented Flash / Read & Clone + Chip Erase + Unlock RDP
             var midStack = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             Grid.SetRow(midStack, 1);
             var tabGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
@@ -932,11 +958,16 @@ namespace C3DAPLinkTray
             _btnTabRead.Click += (s, e) => SwitchFlashTab(true);
             tabBar.Children.Add(_btnTabFlash);
             tabBar.Children.Add(_btnTabRead);
-            _btnUnlockRdp = BindB(new Button { Style = (Style)Resources["DangerBtn"] }, "btn_unlock");
+            var rightActions = new StackPanel { Orientation = Orientation.Horizontal };
+            _btnChipErase = BindB(new Button { Style = (Style)Resources["DangerBtn"] }, "btn_erase");
+            _btnChipErase.Click += (s, e) => ExecuteChipErase();
+            _btnUnlockRdp = BindB(new Button { Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_unlock");
             _btnUnlockRdp.Click += (s, e) => ExecuteUnlockRdp();
-            Grid.SetColumn(_btnUnlockRdp, 1);
+            rightActions.Children.Add(_btnChipErase);
+            rightActions.Children.Add(_btnUnlockRdp);
+            Grid.SetColumn(rightActions, 1);
             tabGrid.Children.Add(tabBar);
-            tabGrid.Children.Add(_btnUnlockRdp);
+            tabGrid.Children.Add(rightActions);
             midStack.Children.Add(tabGrid);
 
             // Panel A: Flash
@@ -1384,6 +1415,8 @@ namespace C3DAPLinkTray
                 ? System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "flash_dump.hex")
                 : _app.PyocdReadFile;
 
+            int fi = Array.IndexOf(_swdFreqVals, _app.PyocdFreq);
+            _cmbSwdFreq.SelectedIndex = fi >= 0 ? fi : 2;
             _txtKeilRoot.Text = _app.KeilRootDir;
             _chkAutoStart.IsChecked = _app.IsAutoStartEnabled();
             _chkVendorFast.IsChecked = _app.VendorFastMode;
@@ -1435,6 +1468,12 @@ namespace C3DAPLinkTray
             return txt.StartsWith("(") ? "" : txt;
         }
 
+        private int GetSelectedSwdFreq()
+        {
+            int idx = (_cmbSwdFreq != null) ? _cmbSwdFreq.SelectedIndex : -1;
+            return (idx >= 0 && idx < _swdFreqVals.Length) ? _swdFreqVals[idx] : 10000000;
+        }
+
         private void SaveFlashUiState()
         {
             if (_suppressFlashEvents) return;
@@ -1445,7 +1484,8 @@ namespace C3DAPLinkTray
                 _txtBaseAddr.Text.Trim(),
                 _txtReadAddr.Text.Trim(),
                 _cmbReadSize.Text.Trim(),
-                _txtReadFile.Text.Trim().Trim('"'));
+                _txtReadFile.Text.Trim().Trim('"'),
+                GetSelectedSwdFreq());
         }
 
         private void SelectCustomPack(string path)
@@ -1574,6 +1614,7 @@ namespace C3DAPLinkTray
                 _btnDoRead.IsEnabled = !busy;
                 _btnDoConvert.IsEnabled = !busy;
                 _btnDoClone.IsEnabled = !busy;
+                _btnChipErase.IsEnabled = !busy;
                 _btnUnlockRdp.IsEnabled = !busy;
             }));
         }
@@ -1656,9 +1697,21 @@ namespace C3DAPLinkTray
                 baseArg = string.Format(" --base-address 0x{0:X8}", addr);
             }
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3}{4}{5}",
-                script, fw, _app.DeviceIp, tgt, baseArg, GetPackArg());
+            string pyArgs = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3} -f {4}{5}{6}",
+                script, fw, _app.DeviceIp, tgt, GetSelectedSwdFreq(), baseArg, GetPackArg());
             RunPyocdAction(pyArgs, banner, true);
+        }
+
+        private void ExecuteChipErase()
+        {
+            SaveFlashUiState();
+            if (MessageBox.Show(UT("erase_confirm"), UT("btn_erase"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "stm32h743xx" : _cmbTarget.Text.Trim();
+            string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
+            string pyArgs = string.Format("-u \"{0}\" erase --ip {1} -t {2} -f {3}{4}",
+                script, _app.DeviceIp, tgt, GetSelectedSwdFreq(), GetPackArg());
+            RunPyocdAction(pyArgs, "CHIP ERASE", true);
         }
 
         private void ExecuteUnlockRdp()
@@ -1668,8 +1721,8 @@ namespace C3DAPLinkTray
                 return;
             string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "stm32h743xx" : _cmbTarget.Text.Trim();
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" unlock --ip {1} -t {2}{3}",
-                script, _app.DeviceIp, tgt, GetPackArg());
+            string pyArgs = string.Format("-u \"{0}\" unlock --ip {1} -t {2} -f {3}{4}",
+                script, _app.DeviceIp, tgt, GetSelectedSwdFreq(), GetPackArg());
             RunPyocdAction(pyArgs, "UNLOCK RDP", true);
         }
 
@@ -1695,8 +1748,8 @@ namespace C3DAPLinkTray
             }
             string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "cortex_m" : _cmbTarget.Text.Trim();
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" read \"{1}\" --ip {2} -t {3} --addr 0x{4:X8} --size 0x{5:X}{6}",
-                script, outFile, _app.DeviceIp, tgt, startAddr, readSize, GetPackArg());
+            string pyArgs = string.Format("-u \"{0}\" read \"{1}\" --ip {2} -t {3} -f {4} --addr 0x{5:X8} --size 0x{6:X}{7}",
+                script, outFile, _app.DeviceIp, tgt, GetSelectedSwdFreq(), startAddr, readSize, GetPackArg());
             RunPyocdAction(pyArgs, "READ FLASH", true);
         }
 
