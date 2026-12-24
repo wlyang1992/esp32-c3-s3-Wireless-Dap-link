@@ -780,23 +780,23 @@ namespace C3DAPLinkTray
             err = null;
             try
             {
-                string body = string.Format(
-                    "{{\"u1_tx\":{0},\"u1_rx\":{1},\"nrst\":{2},\"swclk\":{3},\"swdio\":{4},\"u2_tx\":{5},\"u2_rx\":{6}}}",
-                    chosen[0], chosen[1], chosen[2], chosen[3], chosen[4], chosen[5], chosen[6]);
-                byte[] bytes = Encoding.UTF8.GetBytes(body);
-                var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/pins", _deviceIp));
+                string url = string.Format(
+                    "http://{0}/api/pins?u1tx={1}&u1rx={2}&nrst={3}&clk={4}&dio={5}&u2tx={6}&u2rx={7}",
+                    _deviceIp, chosen[0], chosen[1], chosen[2], chosen[3], chosen[4], chosen[5], chosen[6]);
+                var req = (HttpWebRequest)WebRequest.Create(url);
                 req.Method = "POST";
-                req.ContentType = "application/json";
+                req.ContentLength = 0;
                 req.Timeout = 3000;
-                using (var s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
                 using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 {
-                    if (resp.StatusCode == HttpStatusCode.OK)
+                    string body = sr.ReadToEnd();
+                    if (resp.StatusCode == HttpStatusCode.OK && body.IndexOf("ok", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         TriggerReconnect();
                         return true;
                     }
-                    err = "HTTP " + (int)resp.StatusCode;
+                    err = string.IsNullOrEmpty(body) ? ("HTTP " + (int)resp.StatusCode) : body;
                     return false;
                 }
             }
