@@ -1400,13 +1400,13 @@ namespace C3DAPLinkTray
                             {
                                 _lblOffTarget.Text = string.Format("MCU: {0}  (SWD {1:0.#} MHz)", target, swdHz / 1000000.0);
                                 _lblOffFw.Text = "Firmware: " + fw;
-                                _lblOffSize.Text = string.Format("Used: {0:0.1} KB / {1:0.2} MB", totalSz / 1024.0, partSz / 1048576.0);
+                                _lblOffSize.Text = string.Format("Used: {0:F1} KB / {1:F2} MB", totalSz / 1024.0, partSz / 1048576.0);
                             }
                             else
                             {
                                 _lblOffTarget.Text = "MCU: (Empty)";
                                 _lblOffFw.Text = "Firmware: None";
-                                _lblOffSize.Text = string.Format("Partition: {0:0.2} MB free", partSz / 1048576.0);
+                                _lblOffSize.Text = string.Format("Partition: {0:F2} MB free", partSz / 1048576.0);
                             }
                             _lblOffStatus.Text = "Status: " + st;
                             if (prog > 0 && prog <= 100)
