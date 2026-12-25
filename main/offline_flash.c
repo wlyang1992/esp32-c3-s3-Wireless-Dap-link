@@ -324,17 +324,116 @@ static bool of_read_header(offline_pkg_header_t *hdr)
     return true;
 }
 
-static void blink_result(bool ok)
+static bool str_icontains(const char *hay, const char *needle)
 {
-    int count = ok ? 3 : 8;
-    int ms = ok ? 250 : 90;
-    for (int i = 0; i < count; i++) {
-        led_status_set(LED_STATE_OFF);
-        vTaskDelay(pdMS_TO_TICKS(ms));
-        led_status_set(LED_STATE_CONNECTED);
-        vTaskDelay(pdMS_TO_TICKS(ms));
+    if (!hay || !needle) return false;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nlen && p[i]) {
+            char a = p[i];
+            char b = needle[i];
+            if (a >= 'A' && a <= 'Z') a += 32;
+            if (b >= 'A' && b <= 'Z') b += 32;
+            if (a != b) break;
+            i++;
+        }
+        if (i == nlen) return true;
     }
-    led_status_set(wifi_manager_is_connected() ? LED_STATE_CONNECTED : LED_STATE_CONNECTING);
+    return false;
+}
+
+static bool of_enable_rdp_level1(const char *target_name)
+{
+    if (str_icontains(target_name, "stm32h7")) {
+        uint32_t optcr = 0, optsr = 0;
+        if (!of_read_u32(0x5200201CU, &optsr)) return false;
+        if (((optsr >> 8) & 0xFFU) != 0xAAU) return true; // already locked
+        of_write_u32(0x52002024U, 0x40000000U); // clear OPTCHANGEERR
+        if (!of_read_u32(0x52002018U, &optcr)) return false;
+        if (optcr & 1U) {
+            of_write_u32(0x52002008U, 0x08192A3BU);
+            of_write_u32(0x52002008U, 0x4C5D6E7FU);
+            if (!of_read_u32(0x52002018U, &optcr) || (optcr & 1U)) return false;
+        }
+        uint32_t new_optsr = (optsr & 0xFFFF00FFU) | 0x00005500U; // RDP Level 1 = 0x55
+        of_write_u32(0x52002020U, new_optsr);
+        of_write_u32(0x52002018U, (optcr & ~1U) | 2U); // OPTSTART
+        for (int i = 0; i < 100; i++) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            uint32_t cur = 0;
+            if (of_read_u32(0x5200201CU, &cur) && (cur & 1U) == 0) return true;
+        }
+        return false;
+    }
+    if (str_icontains(target_name, "stm32f4") || str_icontains(target_name, "stm32f2") ||
+        str_icontains(target_name, "stm32f7") || str_icontains(target_name, "gd32f4")) {
+        uint32_t optcr = 0;
+        if (!of_read_u32(0x40023C14U, &optcr)) return false;
+        if (((optcr >> 8) & 0xFFU) != 0xAAU) return true;
+        if (optcr & 1U) {
+            of_write_u32(0x40023C08U, 0x08192A3BU);
+            of_write_u32(0x40023C08U, 0x4C5D6E7FU);
+            if (!of_read_u32(0x40023C14U, &optcr) || (optcr & 1U)) return false;
+        }
+        uint32_t new_optcr = (optcr & 0xFFFF00FEU) | 0x00005502U; // RDP=0x55 | OPTSTRT
+        of_write_u32(0x40023C14U, new_optcr);
+        for (int i = 0; i < 100; i++) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            uint32_t sr = 0;
+            if (of_read_u32(0x40023C0CU, &sr) && (sr & (1U << 16)) == 0) return true;
+        }
+        return false;
+    }
+    if (str_icontains(target_name, "stm32f1") || str_icontains(target_name, "stm32f0") ||
+        str_icontains(target_name, "stm32f3") || str_icontains(target_name, "gd32f1") ||
+        str_icontains(target_name, "apm32f1")) {
+        uint32_t obr = 0, cr = 0;
+        if (!of_read_u32(0x4002201CU, &obr)) return false;
+        if (obr & 2U) return true; // already RDPRT=1
+        of_write_u32(0x40022004U, 0x45670123U);
+        of_write_u32(0x40022004U, 0xCDEF89ABU);
+        of_write_u32(0x40022008U, 0x45670123U);
+        of_write_u32(0x40022008U, 0xCDEF89ABU);
+        if (!of_read_u32(0x40022010U, &cr) || (cr & 0x200U) == 0) return false;
+        of_write_u32(0x4002200CU, 0x34U); // clear SR flags
+        // Erase Option Bytes -> OB_RDP becomes 0xFFFF (!= 0x5AA5), enabling RDP Level 1
+        of_write_u32(0x40022010U, (cr & ~0x3FU) | 0x20U); // OPTER
+        of_write_u32(0x40022010U, (cr & ~0x3FU) | 0x60U); // OPTER | STRT
+        for (int i = 0; i < 100; i++) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            uint32_t sr = 0;
+            if (of_read_u32(0x4002200CU, &sr) && (sr & 1U) == 0) {
+                of_write_u32(0x40022010U, cr & ~0x7FU);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (str_icontains(target_name, "stm32g4") || str_icontains(target_name, "stm32l4") ||
+        str_icontains(target_name, "stm32g0") || str_icontains(target_name, "stm32wb") ||
+        str_icontains(target_name, "stm32wl")) {
+        uint32_t optr = 0, cr = 0;
+        if (!of_read_u32(0x40022020U, &optr)) return false;
+        if ((optr & 0xFFU) != 0xAAU) return true;
+        of_write_u32(0x40022008U, 0x45670123U);
+        of_write_u32(0x40022008U, 0xCDEF89ABU);
+        of_write_u32(0x4002200CU, 0x08192A3BU);
+        of_write_u32(0x4002200CU, 0x4C5D6E7FU);
+        if (!of_read_u32(0x40022014U, &cr) || (cr & (1U << 30))) return false;
+        of_write_u32(0x40022020U, (optr & 0xFFFFFF00U) | 0x55U); // RDP Level 1 = 0x55
+        of_write_u32(0x40022014U, cr | (1U << 17)); // OPTSTRT
+        for (int i = 0; i < 100; i++) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            uint32_t sr = 0;
+            if (of_read_u32(0x40022010U, &sr) && (sr & (1U << 16)) == 0) {
+                of_write_u32(0x40022014U, cr | (1U << 27)); // OBL_LAUNCH
+                return true;
+            }
+        }
+        return false;
+    }
+    return false;
 }
 
 static void offline_flash_task(void *arg)
@@ -348,7 +447,14 @@ static void offline_flash_task(void *arg)
     uint32_t total_secs = 0, done_secs = 0;
     int64_t t_start = esp_timer_get_time();
 
-    led_status_set(LED_STATE_ACTIVE);
+    // 1. 按下 BOOT 触发后：慢闪 1 秒提示准备开始
+    led_status_set_offline(LED_STATE_OFF, true);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    led_status_set_offline(LED_STATE_CONNECTED, true);
+    vTaskDelay(pdMS_TO_TICKS(500));
+
+    // 2. 开始烧写：每 250ms 切换一次快速闪动
+    led_status_set_offline(LED_STATE_OFFLINE_FLASH, true);
     s_progress = 1;
     s_last_ok = 0;
     snprintf(s_status_msg, sizeof(s_status_msg), "Starting...");
@@ -459,13 +565,22 @@ static void offline_flash_task(void *arg)
         of_syscall(rg->pc_uninit, rg->sb, rg->sp, rg->break_ptr, 2, 0, 0, 0, 3000);
     }
 
-    // Verify first word & reset target
+    // Verify first word & optional RDP Level 1 lock & reset target
     if (first_addr != 0) {
         uint32_t w0 = 0xFFFFFFFFU;
         if (of_read_u32(first_addr, &w0) && w0 == 0xFFFFFFFFU) {
             snprintf(s_status_msg, sizeof(s_status_msg), "Verify failed: [0x%08lX]=0xFFFFFFFF", (unsigned long)first_addr);
             goto finish;
         }
+    }
+
+    if (hdr.flags & 4U) {
+        snprintf(s_status_msg, sizeof(s_status_msg), "Enabling RDP Level 1...");
+        if (!of_enable_rdp_level1(hdr.target_name)) {
+            snprintf(s_status_msg, sizeof(s_status_msg), "Enable RDP Level 1 failed");
+            goto finish;
+        }
+        ESP_LOGI(TAG, "RDP Level 1 enabled on %s!", hdr.target_name);
     }
 
     if (hdr.flags & 1U) {
@@ -480,8 +595,9 @@ static void offline_flash_task(void *arg)
     s_progress = 100;
     {
         float sec = (float)(esp_timer_get_time() - t_start) / 1000000.0f;
-        snprintf(s_status_msg, sizeof(s_status_msg), "OK! %.1fs (%s)", sec, hdr.fw_name);
-        ESP_LOGI(TAG, "=== OFFLINE FLASH SUCCESS in %.2fs! (%s -> %s) ===", sec, hdr.fw_name, hdr.target_name);
+        snprintf(s_status_msg, sizeof(s_status_msg), "OK%s %.1fs (%s)", (hdr.flags & 4U) ? "+RDP" : "!", sec, hdr.fw_name);
+        ESP_LOGI(TAG, "=== OFFLINE FLASH SUCCESS in %.2fs! (%s -> %s%s) ===",
+                 sec, hdr.fw_name, hdr.target_name, (hdr.flags & 4U) ? " +RDP1" : "");
     }
 
 finish:
@@ -491,7 +607,8 @@ finish:
     s_last_ok = ok ? 1 : -1;
     free(io_buf);
     s_busy = false;
-    blink_result(ok);
+    // 3. 烧录成功 -> 常亮；烧录失败 -> 长灭（保持状态直到下次按键触发）
+    led_status_set_offline(ok ? LED_STATE_CONNECTED : LED_STATE_OFF, true);
     vTaskDelete(NULL);
 }
 

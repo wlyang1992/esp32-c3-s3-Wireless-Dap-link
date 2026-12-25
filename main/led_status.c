@@ -4,6 +4,7 @@
 #include "freertos/task.h"
 
 static volatile led_state_t s_current_state = LED_STATE_OFF;
+static volatile bool s_offline_override = false;
 
 static void led_set_raw(bool on)
 {
@@ -18,7 +19,7 @@ static void led_task(void *arg)
         switch (s_current_state) {
         case LED_STATE_OFF:
             led_set_raw(false);
-            vTaskDelay(pdMS_TO_TICKS(200));
+            vTaskDelay(pdMS_TO_TICKS(100));
             break;
         case LED_STATE_CONNECTING:
             toggle = !toggle;
@@ -27,12 +28,17 @@ static void led_task(void *arg)
             break;
         case LED_STATE_CONNECTED:
             led_set_raw(true);
-            vTaskDelay(pdMS_TO_TICKS(200));
+            vTaskDelay(pdMS_TO_TICKS(100));
             break;
         case LED_STATE_ACTIVE:
             toggle = !toggle;
             led_set_raw(toggle);
             vTaskDelay(pdMS_TO_TICKS(60));
+            break;
+        case LED_STATE_OFFLINE_FLASH:
+            toggle = !toggle;
+            led_set_raw(toggle);
+            vTaskDelay(pdMS_TO_TICKS(250));
             break;
         }
     }
@@ -56,5 +62,14 @@ void led_status_init(void)
 
 void led_status_set(led_state_t state)
 {
+    if (s_offline_override) {
+        return; // 脱机烧录进行中或刚出结果，不被后台 Wi-Fi 重连事件覆盖灯效
+    }
+    s_current_state = state;
+}
+
+void led_status_set_offline(led_state_t state, bool hold_override)
+{
+    s_offline_override = hold_override;
     s_current_state = state;
 }

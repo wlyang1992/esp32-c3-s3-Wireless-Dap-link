@@ -54,6 +54,7 @@ namespace C3DAPLinkTray
         private Button _btnOffTrigger;
         private Button _btnOffClear;
         private Button _btnOffRefresh;
+        private CheckBox _chkOffLockRdp;
 
         // Dashboard controls
         private ComboBox _cmbDevices;
@@ -94,6 +95,7 @@ namespace C3DAPLinkTray
         private Button _btnDoConvert;
         private Button _btnDoClone;
         private Button _btnChipErase;
+        private Button _btnLockRdp;
         private Button _btnUnlockRdp;
         private readonly int[] _swdFreqVals = { 20000000, 16000000, 10000000, 8000000, 4000000, 2000000, 1000000 };
         private List<string> _packLabels = new List<string>();
@@ -135,6 +137,9 @@ namespace C3DAPLinkTray
                 { "lbl_raddr", "Start Addr:" }, { "lbl_rsize", "Size:" }, { "lbl_rfile", "Export File:" }, { "btn_saveas", "Save As..." },
                 { "btn_read", "Read Flash" }, { "btn_conv", "Export .bin / .hex" }, { "btn_clone", "Flash Dump to Target" },
                 { "btn_unlock", "Unlock RDP" },
+                { "btn_lock", "Lock RDP" },
+                { "lock_confirm", "Enable Read-Out Protection (RDP Level 1) on target MCU?\n\nSWD Flash read/write will be blocked until unlocked (Mass Erase).\nSafe & reversible (never sets permanent Level 2).\n\nContinue?" },
+                { "chk_off_rdp", "Auto-enable Read-Out Protection (RDP Level 1) after offline flash" },
                 { "btn_erase", "Chip Erase" },
                 { "erase_confirm", "Execute FULL CHIP ERASE on the target MCU?\n\nWARNING: All Flash banks including Bootloader at 0x08000000 will be erased!\n\nContinue?" },
                 { "unlock_confirm", "Unlock STM32H7 Read-Out Protection (RDP Level 1 -> Level 0)?\n\nWARNING: This triggers a hardware FULL CHIP MASS ERASE!\nAll Flash contents including the Bootloader at 0x08000000 will be wiped.\n\nContinue?" },
@@ -163,6 +168,9 @@ namespace C3DAPLinkTray
                 { "lbl_raddr", "起始地址:" }, { "lbl_rsize", "长度:" }, { "lbl_rfile", "导出文件:" }, { "btn_saveas", "另存为..." },
                 { "btn_read", "读取 Flash" }, { "btn_conv", "转存 .bin / .hex" }, { "btn_clone", "烧录此备份到目标板" },
                 { "btn_unlock", "解除读保护" },
+                { "btn_lock", "开启读保护" },
+                { "lock_confirm", "确定要为目标芯片开启读保护（RDP Level 1）吗？\n\n开启后将禁止 SWD 读写 Flash（日后可随时通过「解除读保护」全片擦除解锁，绝不会写入不可逆的 Level 2）。\n\n是否继续？" },
+                { "chk_off_rdp", "离线烧录完成后自动开启读保护 (RDP Level 1)" },
                 { "btn_erase", "全片擦除" },
                 { "erase_confirm", "确定要执行全片擦除（Chip Erase）吗？\n\n警告：芯片所有 Flash Bank（包含 0x08000000 处的 Bootloader）都将被彻底清空！\n\n是否继续？" },
                 { "unlock_confirm", "确定要解除 STM32H7 读保护（RDP Level 1 → Level 0）吗？\n\n警告：芯片硬件将执行全片擦除（Mass Erase）！\n0x08000000 处的 Bootloader 及内部 Flash 所有数据都将被清空。\n\n请确认已备好 Bootloader 固件后再继续。" },
@@ -191,6 +199,9 @@ namespace C3DAPLinkTray
                 { "lbl_raddr", "Адрес:" }, { "lbl_rsize", "Размер:" }, { "lbl_rfile", "Файл:" }, { "btn_saveas", "Сохранить..." },
                 { "btn_read", "Считать Flash" }, { "btn_conv", "Конверт .bin/.hex" }, { "btn_clone", "Прошить дамп на плату" },
                 { "btn_unlock", "Снять RDP" },
+                { "btn_lock", "Вкл. RDP" },
+                { "lock_confirm", "Включить защиту чтения RDP Level 1? (Обратимо через снятие RDP)" },
+                { "chk_off_rdp", "Автовключение RDP Level 1 после автономной прошивки" },
                 { "btn_erase", "Стереть чип" },
                 { "erase_confirm", "Выполнить полное стирание Flash (Chip Erase)?\n\nВНИМАНИЕ: Все банки Flash, включая Bootloader, будут стёрты!\n\nПродолжить?" },
                 { "unlock_confirm", "Снять защиту чтения STM32H7 (RDP Level 1 -> 0)?\n\nВНИМАНИЕ: Это вызовет полное стирание Flash (Mass Erase), включая Bootloader!\n\nПродолжить?" },
@@ -219,6 +230,9 @@ namespace C3DAPLinkTray
                 { "lbl_raddr", "開始アドレス:" }, { "lbl_rsize", "サイズ:" }, { "lbl_rfile", "保存先:" }, { "btn_saveas", "保存先..." },
                 { "btn_read", "Flash 読出" }, { "btn_conv", ".bin / .hex 変換" }, { "btn_clone", "別ボードへ複製書込" },
                 { "btn_unlock", "RDP 解除" },
+                { "btn_lock", "RDP 有効化" },
+                { "lock_confirm", "読出保護 (RDP Level 1) を有効にしますか？（解除可能）" },
+                { "chk_off_rdp", "オフライン書込完了後に自動で RDP Level 1 を有効化" },
                 { "btn_erase", "全消去" },
                 { "erase_confirm", "チップ全体の消去 (Chip Erase) を実行しますか？\n\n警告：Bootloader を含む全 Flash 領域が消去されます。\n\n続行しますか？" },
                 { "unlock_confirm", "STM32H7 の読出保護 (RDP Level 1 -> 0) を解除しますか？\n\n警告：チップ全体が消去 (Mass Erase) され、Bootloader も消去されます。\n\n続行しますか？" },
@@ -247,6 +261,9 @@ namespace C3DAPLinkTray
                 { "lbl_raddr", "Startadresse:" }, { "lbl_rsize", "Größe:" }, { "lbl_rfile", "Exportdatei:" }, { "btn_saveas", "Speichern..." },
                 { "btn_read", "Flash lesen" }, { "btn_conv", ".bin / .hex Export" }, { "btn_clone", "Dump auf Ziel flashen" },
                 { "btn_unlock", "RDP entsperren" },
+                { "btn_lock", "RDP sperren" },
+                { "lock_confirm", "Leseschutz (RDP Level 1) aktivieren? (Reversibel)" },
+                { "chk_off_rdp", "RDP Level 1 nach Offline-Flash automatisch aktivieren" },
                 { "btn_erase", "Chip löschen" },
                 { "erase_confirm", "Vollständiges Chip Erase ausführen?\n\nWARNUNG: Alle Flash-Bänke inklusive Bootloader werden gelöscht!\n\nFortfahren?" },
                 { "unlock_confirm", "STM32H7 Leseschutz (RDP Level 1 -> 0) aufheben?\n\nWARNUNG: Dies löst ein vollständiges Mass Erase inklusive Bootloader aus!\n\nFortfahren?" },
@@ -275,6 +292,9 @@ namespace C3DAPLinkTray
                 { "lbl_raddr", "Dir. Inicio:" }, { "lbl_rsize", "Tamaño:" }, { "lbl_rfile", "Archivo:" }, { "btn_saveas", "Guardar..." },
                 { "btn_read", "Leer Flash" }, { "btn_conv", "Exportar .bin/.hex" }, { "btn_clone", "Flashear copia al destino" },
                 { "btn_unlock", "Desbloq. RDP" },
+                { "btn_lock", "Bloq. RDP" },
+                { "lock_confirm", "¿Activar protección de lectura RDP Nivel 1? (Reversible)" },
+                { "chk_off_rdp", "Activar RDP Nivel 1 automáticamente tras Flash Offline" },
                 { "btn_erase", "Borrar chip" },
                 { "erase_confirm", "¿Ejecutar borrado completo (Chip Erase)?\n\nADVERTENCIA: Se borrarán todos los bancos Flash incluido el Bootloader.\n\n¿Continuar?" },
                 { "unlock_confirm", "¿Desbloquear protección RDP de STM32H7 (Nivel 1 -> 0)?\n\nADVERTENCIA: Esto borrará toda la memoria Flash (Mass Erase), incluido el Bootloader.\n\n¿Continuar?" },
@@ -1015,11 +1035,14 @@ namespace C3DAPLinkTray
             tabBar.Children.Add(_btnTabFlash);
             tabBar.Children.Add(_btnTabRead);
             var rightActions = new StackPanel { Orientation = Orientation.Horizontal };
-            _btnChipErase = BindB(new Button { Style = (Style)Resources["DangerBtn"] }, "btn_erase");
+            _btnChipErase = BindB(new Button { Style = (Style)Resources["DangerBtn"], Padding = new Thickness(10, 6, 10, 6) }, "btn_erase");
             _btnChipErase.Click += (s, e) => ExecuteChipErase();
-            _btnUnlockRdp = BindB(new Button { Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_unlock");
+            _btnLockRdp = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 6, 10, 6) }, "btn_lock");
+            _btnLockRdp.Click += (s, e) => ExecuteLockRdp();
+            _btnUnlockRdp = BindB(new Button { Style = (Style)Resources["DangerBtn"], Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 6, 10, 6) }, "btn_unlock");
             _btnUnlockRdp.Click += (s, e) => ExecuteUnlockRdp();
             rightActions.Children.Add(_btnChipErase);
+            rightActions.Children.Add(_btnLockRdp);
             rightActions.Children.Add(_btnUnlockRdp);
             Grid.SetColumn(rightActions, 1);
             tabGrid.Children.Add(tabBar);
@@ -1266,8 +1289,11 @@ namespace C3DAPLinkTray
             Grid.SetRow(cardUp, 1);
             var upStack = new StackPanel();
             upStack.Children.Add(BindT(MakeSectionTitle(""), "sec_off_up"));
-            var lblHint = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 10) }, "off_hint");
+            var lblHint = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 8) }, "off_hint");
             upStack.Children.Add(lblHint);
+
+            _chkOffLockRdp = BindC(new CheckBox { Foreground = Hex("#FBBF24"), FontSize = 12, IsChecked = true, Margin = new Thickness(0, 0, 0, 10) }, "chk_off_rdp");
+            upStack.Children.Add(_chkOffLockRdp);
 
             _btnOffUpload = BindB(new Button { Style = (Style)Resources["SuccessBtn"], HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(18, 8, 18, 8) }, "btn_off_up");
             _btnOffUpload.Click += (s, e) => ExecuteOfflineUpload();
@@ -1422,9 +1448,10 @@ namespace C3DAPLinkTray
                 }
                 baseArg = string.Format(" --base-address 0x{0:X8}", addr);
             }
+            string lockArg = (_chkOffLockRdp != null && _chkOffLockRdp.IsChecked == true) ? " --lock-rdp" : "";
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" upload-offline \"{1}\" --ip {2} -t {3} -f {4}{5}{6}",
-                script, fw, _app.DeviceIp, tgt, GetSelectedSwdFreq(), baseArg, GetPackArg());
+            string pyArgs = string.Format("-u \"{0}\" upload-offline \"{1}\" --ip {2} -t {3} -f {4}{5}{6}{7}",
+                script, fw, _app.DeviceIp, tgt, GetSelectedSwdFreq(), baseArg, lockArg, GetPackArg());
 
             _btnOffUpload.IsEnabled = false;
             _btnOffTrigger.IsEnabled = false;
@@ -1990,6 +2017,7 @@ namespace C3DAPLinkTray
                 _btnDoConvert.IsEnabled = !busy;
                 _btnDoClone.IsEnabled = !busy;
                 _btnChipErase.IsEnabled = !busy;
+                _btnLockRdp.IsEnabled = !busy;
                 _btnUnlockRdp.IsEnabled = !busy;
             }));
         }
@@ -2087,6 +2115,18 @@ namespace C3DAPLinkTray
             string pyArgs = string.Format("-u \"{0}\" erase --ip {1} -t {2} -f {3}{4}",
                 script, _app.DeviceIp, tgt, GetSelectedSwdFreq(), GetPackArg());
             RunPyocdAction(pyArgs, "CHIP ERASE", true);
+        }
+
+        private void ExecuteLockRdp()
+        {
+            SaveFlashUiState();
+            if (MessageBox.Show(UT("lock_confirm"), UT("btn_lock"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "stm32h743xx" : _cmbTarget.Text.Trim();
+            string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
+            string pyArgs = string.Format("-u \"{0}\" lock --ip {1} -t {2} -f {3}{4}",
+                script, _app.DeviceIp, tgt, GetSelectedSwdFreq(), GetPackArg());
+            RunPyocdAction(pyArgs, "LOCK RDP", true);
         }
 
         private void ExecuteUnlockRdp()
