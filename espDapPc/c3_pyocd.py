@@ -659,6 +659,7 @@ def open_session(args) -> Session:
         "frequency": args.freq,
         "connect_mode": args.connect,
         "cmsis_dap.limit_packets": False,
+        "pack.debug_sequences.enable": False,
         "cache.enable_memory": True,
         "cache.enable_register": True,
         "cache.read_code_from_elf": True,
