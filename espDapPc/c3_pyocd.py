@@ -1086,14 +1086,11 @@ def main():
             return
 
         if args.cmd == "unlock":
-            FLASH_OPTKEYR   = 0x52002008
-            FLASH_OPTCR     = 0x52002018
-            FLASH_OPTSR_CUR = 0x5200201C
-            FLASH_OPTSR_PRG = 0x52002020
-            FLASH_OPTCCR    = 0x52002024
-
-            if "stm32h7" not in args.target.lower() and args.target.lower() != "cortex_m":
-                print(f"[ERROR] Wireless RDP unlock currently supports STM32H7 series (got target={args.target}).", flush=True)
+            tgt_l = args.target.lower()
+            is_f1 = ("stm32f1" in tgt_l or "gd32f1" in tgt_l or "apm32f1" in tgt_l)
+            is_h7 = ("stm32h7" in tgt_l or tgt_l == "cortex_m")
+            if not is_f1 and not is_h7:
+                print(f"[ERROR] Wireless RDP unlock supports STM32H7 and STM32F1 series (got target={args.target}).", flush=True)
                 sys.exit(1)
 
             print("[C3-pyOCD] Resetting & halting target before RDP unlock...", flush=True)
@@ -1102,6 +1099,97 @@ def main():
             except Exception as e:
                 print(f"[C3-pyOCD] Note: reset_and_halt skipped ({e}), halting core...", flush=True)
                 target.halt()
+
+            if is_f1:
+                FLASH_KEYR    = 0x40022004
+                FLASH_OPTKEYR = 0x40022008
+                FLASH_SR      = 0x4002200C
+                FLASH_CR      = 0x40022010
+                FLASH_OBR     = 0x4002201C
+                OB_RDP_ADDR   = 0x1FFFF800
+
+                obr = target.read32(FLASH_OBR)
+                rdprt = (obr >> 1) & 0x1
+                print(f"[C3-pyOCD] Current STM32F1 FLASH_OBR = 0x{obr:08X} (RDPRT = {rdprt})", flush=True)
+                if rdprt == 0:
+                    print("[C3-pyOCD] Chip is already UNLOCKED (RDPRT = 0). Nothing to do!", flush=True)
+                    print("ERASE_PROGRESS:100", flush=True)
+                    print("PROG_PROGRESS:100", flush=True)
+                    return
+
+                # 1. Unlock FLASH_CR and Option Bytes
+                print("[C3-pyOCD] Unlocking STM32F1 FLASH_CR & Option Bytes...", flush=True)
+                target.write32(FLASH_KEYR, 0x45670123)
+                target.write32(FLASH_KEYR, 0xCDEF89AB)
+                target.write32(FLASH_OPTKEYR, 0x45670123)
+                target.write32(FLASH_OPTKEYR, 0xCDEF89AB)
+                cr = target.read32(FLASH_CR)
+                if (cr & 0x200) == 0:
+                    print(f"[ERROR] Failed to unlock Option Bytes (FLASH_CR=0x{cr:08X})!", flush=True)
+                    sys.exit(2)
+
+                # Clear status flags (EOP | WRPRTERR | PGERR)
+                target.write32(FLASH_SR, 0x34)
+
+                # 2. Erase Option Bytes (OPTER | STRT)
+                print("[C3-pyOCD] Erasing Option Bytes...", flush=True)
+                print("ERASE_PROGRESS:20", flush=True)
+                target.write32(FLASH_CR, (cr & ~0x3F) | 0x20)
+                target.write32(FLASH_CR, (cr & ~0x3F) | 0x60)
+                t0 = time.time()
+                while time.time() - t0 < 15.0:
+                    if (target.read32(FLASH_SR) & 0x1) == 0:
+                        break
+                    time.sleep(0.1)
+                target.write32(FLASH_CR, cr & ~0x7F)
+                target.write32(FLASH_SR, 0x34)
+
+                # 3. Program OB_RDP = 0x00A5 (triggers full-chip Mass Erase on STM32F1!)
+                print("[C3-pyOCD] Programming OB_RDP = 0x00A5 (triggers full Mass Erase)...", flush=True)
+                print("ERASE_PROGRESS:50", flush=True)
+                target.write32(FLASH_CR, (cr & ~0x3F) | 0x10)
+                target.write16(OB_RDP_ADDR, 0x00A5)
+                t0 = time.time()
+                done = False
+                while time.time() - t0 < 30.0:
+                    elapsed = time.time() - t0
+                    print(f"ERASE_PROGRESS:{min(95, 50 + int(elapsed * 8))}", flush=True)
+                    time.sleep(0.25)
+                    try:
+                        if (target.read32(FLASH_SR) & 0x1) == 0:
+                            done = True
+                            break
+                    except Exception:
+                        pass
+                target.write32(FLASH_CR, cr & ~0x7F)
+                if not done:
+                    print("[ERROR] Timed out waiting for STM32F1 Mass Erase!", flush=True)
+                    sys.exit(2)
+
+                print("[C3-pyOCD] Resetting target to reload Option Bytes...", flush=True)
+                try:
+                    target.reset()
+                except Exception:
+                    pass
+                time.sleep(0.2)
+                try:
+                    new_obr = target.read32(FLASH_OBR)
+                    new_rdp = (new_obr >> 1) & 0x1
+                    print(f"[C3-pyOCD] Post-reset FLASH_OBR = 0x{new_obr:08X} (RDPRT = {new_rdp})", flush=True)
+                    if new_rdp != 0:
+                        print("[C3-pyOCD] NOTE: STM32F1 requires a quick POWER CYCLE (unplug/replug target power) to latch the unlocked Option Bytes!", flush=True)
+                except Exception:
+                    print("[C3-pyOCD] NOTE: Please power-cycle the target board once to latch unlocked Option Bytes.", flush=True)
+                print("ERASE_PROGRESS:100", flush=True)
+                print("PROG_PROGRESS:100", flush=True)
+                print("[C3-pyOCD] STM32F1 RDP UNLOCK command completed!", flush=True)
+                return
+
+            FLASH_OPTKEYR   = 0x52002008
+            FLASH_OPTCR     = 0x52002018
+            FLASH_OPTSR_CUR = 0x5200201C
+            FLASH_OPTSR_PRG = 0x52002020
+            FLASH_OPTCCR    = 0x52002024
 
             optsr = target.read32(FLASH_OPTSR_CUR)
             rdp = (optsr >> 8) & 0xFF
