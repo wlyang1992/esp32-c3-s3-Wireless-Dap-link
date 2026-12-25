@@ -352,6 +352,172 @@ static bool str_icontains(const char *hay, const char *needle)
     return false;
 }
 
+static bool of_unlock_rdp_if_locked(const char *target_name, uint32_t swd_hz, bool *need_power_cycle)
+{
+    *need_power_cycle = false;
+
+    if (str_icontains(target_name, "stm32h7")) {
+        uint32_t optsr = 0;
+        if (!of_read_u32(0x5200201CU, &optsr)) return true;
+        uint8_t rdp = (uint8_t)((optsr >> 8) & 0xFFU);
+        if (rdp == 0xAAU) return true;
+        if (rdp == 0xCCU) {
+            snprintf(s_status_msg, sizeof(s_status_msg), "STM32H7 RDP Level 2 permanent!");
+            return false;
+        }
+        ESP_LOGW(TAG, "STM32H7 RDP=0x%02X detected -> auto-unlocking (Mass Erase)...", rdp);
+        snprintf(s_status_msg, sizeof(s_status_msg), "Auto-unlocking H7 RDP...");
+        of_write_u32(0x52002024U, 0x40000000U);
+        uint32_t optcr = 0;
+        if (!of_read_u32(0x52002018U, &optcr)) return false;
+        if (optcr & 1U) {
+            of_write_u32(0x52002008U, 0x08192A3BU);
+            of_write_u32(0x52002008U, 0x4C5D6E7FU);
+            if (!of_read_u32(0x52002018U, &optcr) || (optcr & 1U)) return false;
+        }
+        of_write_u32(0x52002020U, (optsr & 0xFFFF00FFU) | 0x0000AA00U);
+        of_write_u32(0x52002018U, (optcr & ~1U) | 2U);
+        for (int i = 0; i < 600; i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            uint32_t cur = 0;
+            if (of_read_u32(0x5200201CU, &cur) && (cur & 1U) == 0) {
+                return of_connect_and_halt(swd_hz);
+            }
+        }
+        snprintf(s_status_msg, sizeof(s_status_msg), "H7 RDP unlock timeout");
+        return false;
+    }
+
+    if (str_icontains(target_name, "stm32f4") || str_icontains(target_name, "stm32f2") ||
+        str_icontains(target_name, "stm32f7") || str_icontains(target_name, "gd32f4")) {
+        uint32_t optcr = 0;
+        if (!of_read_u32(0x40023C14U, &optcr)) return true;
+        uint8_t rdp = (uint8_t)((optcr >> 8) & 0xFFU);
+        if (rdp == 0xAAU) return true;
+        if (rdp == 0xCCU) {
+            snprintf(s_status_msg, sizeof(s_status_msg), "F4/F7 RDP Level 2 permanent!");
+            return false;
+        }
+        ESP_LOGW(TAG, "STM32F4/F7 RDP=0x%02X detected -> auto-unlocking (Mass Erase)...", rdp);
+        snprintf(s_status_msg, sizeof(s_status_msg), "Auto-unlocking F4/F7 RDP...");
+        if (optcr & 1U) {
+            of_write_u32(0x40023C08U, 0x08192A3BU);
+            of_write_u32(0x40023C08U, 0x4C5D6E7FU);
+            if (!of_read_u32(0x40023C14U, &optcr) || (optcr & 1U)) return false;
+        }
+        of_write_u32(0x40023C14U, (optcr & 0xFFFF00FEU) | 0x0000AA02U);
+        for (int i = 0; i < 450; i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            uint32_t sr = 0;
+            if (of_read_u32(0x40023C0CU, &sr) && (sr & (1U << 16)) == 0) {
+                return of_connect_and_halt(swd_hz);
+            }
+        }
+        snprintf(s_status_msg, sizeof(s_status_msg), "F4/F7 RDP unlock timeout");
+        return false;
+    }
+
+    if (str_icontains(target_name, "stm32g4") || str_icontains(target_name, "stm32l4") ||
+        str_icontains(target_name, "stm32g0") || str_icontains(target_name, "stm32wb") ||
+        str_icontains(target_name, "stm32wl")) {
+        uint32_t optr = 0;
+        if (!of_read_u32(0x40022020U, &optr)) return true;
+        uint8_t rdp = (uint8_t)(optr & 0xFFU);
+        if (rdp == 0xAAU) return true;
+        if (rdp == 0xCCU) {
+            snprintf(s_status_msg, sizeof(s_status_msg), "G4/L4 RDP Level 2 permanent!");
+            return false;
+        }
+        ESP_LOGW(TAG, "STM32G4/L4 RDP=0x%02X detected -> auto-unlocking (Mass Erase)...", rdp);
+        snprintf(s_status_msg, sizeof(s_status_msg), "Auto-unlocking G4/L4 RDP...");
+        of_write_u32(0x40022008U, 0x45670123U);
+        of_write_u32(0x40022008U, 0xCDEF89ABU);
+        of_write_u32(0x4002200CU, 0x08192A3BU);
+        of_write_u32(0x4002200CU, 0x4C5D6E7FU);
+        uint32_t cr = 0;
+        if (!of_read_u32(0x40022014U, &cr) || (cr & (1U << 30))) return false;
+        of_write_u32(0x40022020U, (optr & 0xFFFFFF00U) | 0xAAU);
+        of_write_u32(0x40022014U, cr | (1U << 17));
+        for (int i = 0; i < 450; i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            uint32_t sr = 0;
+            if (of_read_u32(0x40022010U, &sr) && (sr & (1U << 16)) == 0) {
+                of_write_u32(0x40022014U, cr | (1U << 27)); // OBL_LAUNCH
+                vTaskDelay(pdMS_TO_TICKS(50));
+                return of_connect_and_halt(swd_hz);
+            }
+        }
+        snprintf(s_status_msg, sizeof(s_status_msg), "G4/L4 RDP unlock timeout");
+        return false;
+    }
+
+    if (str_icontains(target_name, "stm32f1") || str_icontains(target_name, "stm32f0") ||
+        str_icontains(target_name, "stm32f3") || str_icontains(target_name, "gd32f1") ||
+        str_icontains(target_name, "apm32f1")) {
+        uint32_t obr = 0;
+        if (!of_read_u32(0x4002201CU, &obr)) return true;
+        if ((obr & 2U) == 0) return true; // already unlocked
+        ESP_LOGW(TAG, "STM32F1/F0/F3 RDPRT=1 detected -> auto-unlocking (Mass Erase)...");
+        snprintf(s_status_msg, sizeof(s_status_msg), "Auto-unlocking F1 RDP...");
+        of_write_u32(0x40022004U, 0x45670123U);
+        of_write_u32(0x40022004U, 0xCDEF89ABU);
+        of_write_u32(0x40022008U, 0x45670123U);
+        of_write_u32(0x40022008U, 0xCDEF89ABU);
+        uint32_t cr = 0;
+        if (!of_read_u32(0x40022010U, &cr) || (cr & 0x200U) == 0) {
+            snprintf(s_status_msg, sizeof(s_status_msg), "F1 OPTWRE unlock failed");
+            return false;
+        }
+        of_write_u32(0x4002200CU, 0x34U);
+        // 1. Erase Option Bytes
+        of_write_u32(0x40022010U, (cr & ~0x3FU) | 0x20U);
+        of_write_u32(0x40022010U, (cr & ~0x3FU) | 0x60U);
+        for (int i = 0; i < 150; i++) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            uint32_t sr = 0;
+            if (of_read_u32(0x4002200CU, &sr) && (sr & 1U) == 0) break;
+        }
+        of_write_u32(0x40022010U, cr & ~0x7FU);
+        of_write_u32(0x4002200CU, 0x34U);
+
+        // 2. Write 16-bit halfword OB_RDP = 0x00A5 (0x00AA for F0/F3) using 16-bit AP CSW
+        uint32_t unlock_hw = (str_icontains(target_name, "stm32f0") || str_icontains(target_name, "stm32f3")) ? 0x00AAU : 0x00A5U;
+        of_write_u32(0x40022010U, (cr & ~0x3FU) | 0x10U); // OPTPG
+        if (of_ap_setup(0x23000041U)) { // 16-bit no-inc CSW
+            uint32_t ob_addr = 0x1FFFF800U;
+            of_swd_xfer(REQ_AP_TAR_W, &ob_addr);
+            of_swd_xfer(REQ_AP_DRW_W, &unlock_hw);
+            of_swd_xfer(REQ_DP_RDBUFF_R, NULL);
+            of_ap_setup(CSW_32BIT_INC);
+        }
+        for (int i = 0; i < 300; i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            uint32_t sr = 0;
+            if (of_read_u32(0x4002200CU, &sr) && (sr & 1U) == 0) break;
+        }
+        of_write_u32(0x40022010U, cr & ~0x7FU);
+
+        // 3. Hardware nRESET pulse & re-connect to see if Option Bytes latched
+        swd_set_nreset(true);
+        vTaskDelay(pdMS_TO_TICKS(40));
+        swd_set_nreset(false);
+        vTaskDelay(pdMS_TO_TICKS(30));
+        if (!of_connect_and_halt(swd_hz)) return false;
+
+        uint32_t new_obr = 0;
+        if (of_read_u32(0x4002201CU, &new_obr) && (new_obr & 2U) == 0) {
+            ESP_LOGI(TAG, "STM32F1 RDP unlocked & latched via nRESET! Continuing flash...");
+            return true;
+        }
+        *need_power_cycle = true;
+        snprintf(s_status_msg, sizeof(s_status_msg), "F1 unlocked! Power-cycle target & press BOOT");
+        ESP_LOGW(TAG, "STM32F1 OB_RDP=0xA5 written, but chip requires Power-Cycle to latch RDPRT=0!");
+        return false;
+    }
+
+    return true;
+}
+
 static bool of_enable_rdp_level1(const char *target_name)
 {
     if (str_icontains(target_name, "stm32h7")) {
@@ -491,15 +657,11 @@ static void offline_flash_task(void *arg)
         goto finish;
     }
 
-    // STM32H7 RDP check
-    if (strstr(hdr.target_name, "stm32h7") || strstr(hdr.target_name, "STM32H7")) {
-        uint32_t optsr = 0;
-        if (of_read_u32(0x5200201CU, &optsr)) {
-            uint8_t rdp = (uint8_t)((optsr >> 8) & 0xFFU);
-            if (rdp != 0xAAU) {
-                snprintf(s_status_msg, sizeof(s_status_msg), "STM32H7 RDP locked (0x%02X)", rdp);
-                goto finish;
-            }
+    // Auto-unlock RDP Level 1 before flashing if target chip is currently locked
+    {
+        bool need_pwr = false;
+        if (!of_unlock_rdp_if_locked(hdr.target_name, hdr.swd_freq_hz, &need_pwr)) {
+            goto finish;
         }
     }
 
