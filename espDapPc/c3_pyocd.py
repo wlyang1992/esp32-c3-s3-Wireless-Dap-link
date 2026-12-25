@@ -655,8 +655,10 @@ def open_session(args, connect_override=None) -> Session:
     iface = ElaphureTCPInterface(args.ip, args.port_dap)
     dap = DAPAccessCMSISDAP(iface.serial_number, interface=iface)
     probe = CMSISDAPProbe(dap)
+    cmd = getattr(args, "cmd", "")
+    is_rdp_op = cmd in ("unlock", "lock")
     options = {
-        "frequency": args.freq,
+        "frequency": min(args.freq, 1000000) if is_rdp_op else args.freq,
         "connect_mode": connect_override or args.connect,
         "cmsis_dap.limit_packets": False,
         "pack.debug_sequences.enable": False,
@@ -664,12 +666,13 @@ def open_session(args, connect_override=None) -> Session:
         "cache.enable_register": True,
         "cache.read_code_from_elf": True,
     }
-    if getattr(args, "cmd", "") == "gdb":
+    if cmd == "gdb":
         options["persist"] = True
         options["gdbserver_port"] = getattr(args, "port", 3333)
-    if args.pack:
+    if args.pack and not is_rdp_op:
         options["pack"] = args.pack
-    return Session(probe, target_override=args.target, options=options)
+    tgt_override = "cortex_m" if is_rdp_op else args.target
+    return Session(probe, target_override=tgt_override, options=options)
 
 
 class AutoConnectSession:
