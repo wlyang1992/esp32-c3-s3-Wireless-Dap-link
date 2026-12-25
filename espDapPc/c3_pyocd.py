@@ -628,6 +628,12 @@ def flash_via_vendor_0x88(session, target, file_path: str, base_address=None, ch
             )
         finally:
             try:
+                while in_flight > 0:
+                    vc.recv()
+                    in_flight -= 1
+            except Exception:
+                pass
+            try:
                 vc.call(vc.EL_VENDOR_SCOPE_EXIT)
             except Exception:
                 pass
