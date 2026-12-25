@@ -227,48 +227,57 @@ static bool of_connect_and_halt(uint32_t swd_hz)
     swd_set_clock(swd_hz);
 
     uint32_t idcode = 0;
+    bool under_reset = false;
     if (!swd_read_idcode(&idcode) || idcode == 0 || idcode == 0xFFFFFFFFU) {
-        // Fallback: toggle nRESET and retry
+        // True hardware Connect-Under-Reset: hold nRESET LOW while reading IDCODE & arming VC_CORERESET
         swd_set_nreset(true);
         vTaskDelay(pdMS_TO_TICKS(20));
-        swd_set_nreset(false);
-        vTaskDelay(pdMS_TO_TICKS(10));
         if (!swd_read_idcode(&idcode) || idcode == 0 || idcode == 0xFFFFFFFFU) {
+            swd_set_nreset(false);
             return false;
         }
+        under_reset = true;
     }
-    ESP_LOGI(TAG, "Offline SWD connected! IDCODE=0x%08lX @ %lu Hz", (unsigned long)idcode, (unsigned long)swd_hz);
+    ESP_LOGI(TAG, "Offline SWD connected%s! IDCODE=0x%08lX @ %lu Hz",
+             under_reset ? " (under-reset)" : "", (unsigned long)idcode, (unsigned long)swd_hz);
 
     uint32_t abort_v = 0x1E;
     of_swd_xfer(REQ_DP_ABORT_W, &abort_v);
     uint32_t ctrl = 0x50000000U;
-    if (!of_swd_xfer(REQ_DP_CTRL_W, &ctrl)) return false;
+    if (!of_swd_xfer(REQ_DP_CTRL_W, &ctrl)) { if (under_reset) swd_set_nreset(false); return false; }
     for (int i = 0; i < 50; i++) {
         uint32_t stat = 0;
         if (of_swd_xfer(REQ_DP_CTRL_R, &stat) && (stat & 0xA0000000U) == 0xA0000000U) break;
         vTaskDelay(1);
     }
 
-    // Halt core and perform clean reset-and-halt via VC_CORERESET + SYSRESETREQ
-    if (!of_write_u32(DHCSR_ADDR, DBGKEY | C_DEBUGEN | C_HALT)) return false;
+    // Halt core and perform clean reset-and-halt via VC_CORERESET
+    if (!of_write_u32(DHCSR_ADDR, DBGKEY | C_DEBUGEN | C_HALT)) { if (under_reset) swd_set_nreset(false); return false; }
     uint32_t demcr = 0;
     if (of_read_u32(DEMCR_ADDR, &demcr)) {
         of_write_u32(DEMCR_ADDR, demcr | 0x01000001U); // TRCENA | VC_CORERESET
-        of_write_u32(AIRCR_ADDR, 0x05FA0004U);         // SYSRESETREQ
-        vTaskDelay(pdMS_TO_TICKS(30));
-        s_cached_select = 0xFFFFFFFFU;
-        s_cached_csw = 0xFFFFFFFFU;
-        swd_read_idcode(&idcode);
-        uint32_t ab = 0x1E;
-        of_swd_xfer(REQ_DP_ABORT_W, &ab);
-        uint32_t cs = 0x50000000U;
-        of_swd_xfer(REQ_DP_CTRL_W, &cs);
+        if (under_reset) {
+            swd_set_nreset(false); // Release nRESET -> core halts immediately on reset vector
+            vTaskDelay(pdMS_TO_TICKS(20));
+        } else {
+            of_write_u32(AIRCR_ADDR, 0x05FA0004U);     // SYSRESETREQ
+            vTaskDelay(pdMS_TO_TICKS(30));
+            s_cached_select = 0xFFFFFFFFU;
+            s_cached_csw = 0xFFFFFFFFU;
+            swd_read_idcode(&idcode);
+            uint32_t ab = 0x1E;
+            of_swd_xfer(REQ_DP_ABORT_W, &ab);
+            uint32_t cs = 0x50000000U;
+            of_swd_xfer(REQ_DP_CTRL_W, &cs);
+        }
         for (int i = 0; i < 100; i++) {
             uint32_t dh = 0;
             if (of_read_u32(DHCSR_ADDR, &dh) && (dh & S_HALT)) break;
             vTaskDelay(pdMS_TO_TICKS(5));
         }
         of_write_u32(DEMCR_ADDR, demcr & ~1U);
+    } else if (under_reset) {
+        swd_set_nreset(false);
     }
 
     // Cortex-M7 D-Cache / I-Cache / MPU cleanup

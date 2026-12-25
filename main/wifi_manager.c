@@ -77,24 +77,24 @@ static void boot_button_task(void *arg)
     int hold_ms = 0;
     while (1) {
         if (gpio_get_level(PIN_BOOT_BUTTON) == 0) {
-            hold_ms += 50;
+            hold_ms += 20;
             if (hold_ms >= 3000) {
                 ESP_LOGW(TAG, "检测到长按 BOOT 键 3 秒，手动启动配网热点!");
                 wifi_manager_force_ap();
-                led_status_set(LED_STATE_CONNECTING);
+                led_status_set_offline(LED_STATE_CONNECTING, false);
                 while (gpio_get_level(PIN_BOOT_BUTTON) == 0) {
                     vTaskDelay(pdMS_TO_TICKS(50));
                 }
                 hold_ms = 0;
             }
         } else {
-            if (hold_ms >= 100 && hold_ms < 1500) {
-                ESP_LOGI(TAG, "检测到短按 BOOT 键，触发脱机一键烧录!");
+            if (hold_ms >= 40 && hold_ms < 2500) {
+                ESP_LOGI(TAG, "检测到短按 BOOT 键 (%d ms)，触发脱机一键烧录!", hold_ms);
                 offline_flash_start_async();
             }
             hold_ms = 0;
         }
-        vTaskDelay(pdMS_TO_TICKS(50));
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
 
