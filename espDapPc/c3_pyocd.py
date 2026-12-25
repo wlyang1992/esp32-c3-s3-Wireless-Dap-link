@@ -651,13 +651,13 @@ def flash_via_vendor_0x88(session, target, file_path: str, base_address=None, ch
     return True
 
 
-def open_session(args) -> Session:
+def open_session(args, connect_override=None) -> Session:
     iface = ElaphureTCPInterface(args.ip, args.port_dap)
     dap = DAPAccessCMSISDAP(iface.serial_number, interface=iface)
     probe = CMSISDAPProbe(dap)
     options = {
         "frequency": args.freq,
-        "connect_mode": args.connect,
+        "connect_mode": connect_override or args.connect,
         "cmsis_dap.limit_packets": False,
         "pack.debug_sequences.enable": False,
         "cache.enable_memory": True,
@@ -670,6 +670,40 @@ def open_session(args) -> Session:
     if args.pack:
         options["pack"] = args.pack
     return Session(probe, target_override=args.target, options=options)
+
+
+class AutoConnectSession:
+    """Context manager that opens pyOCD session with automatic under-reset fallback
+    when attach fails (e.g. target firmware disabled SWD pins or entered Sleep/STOP)."""
+
+    def __init__(self, args):
+        self._args = args
+        self._sess = None
+
+    def __enter__(self):
+        try:
+            self._sess = open_session(self._args)
+            self._sess.open()
+            return self._sess
+        except Exception as e:
+            if self._sess is not None:
+                try:
+                    self._sess.close()
+                except Exception:
+                    pass
+                self._sess = None
+            if self._args.connect != "under-reset" and self._args.cmd in ("info", "flash", "unlock", "lock", "erase", "read"):
+                print(f"[C3-pyOCD] Attach failed ({e}), retrying with hardware under-reset...", flush=True)
+                self._sess = open_session(self._args, connect_override="under-reset")
+                self._sess.open()
+                return self._sess
+            raise
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if self._sess is not None:
+            self._sess.close()
+            self._sess = None
+        return False
 
 
 def main():
@@ -1094,7 +1128,7 @@ def main():
             sys.exit(1)
 
     print(f"[C3-pyOCD] Connecting to {args.ip}:{args.port_dap} (target={args.target}, SWD={args.freq} Hz)...")
-    with open_session(args) as session:
+    with AutoConnectSession(args) as session:
         board = session.board
         target = board.target
         print(f"[C3-pyOCD] Connected! Target: {board.target_type} | DPIDR: 0x{target.dp.dpidr.idr:08X}")
