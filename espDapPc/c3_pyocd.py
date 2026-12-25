@@ -269,10 +269,11 @@ def boost_flash_page_size(target):
         if blk < 16384 or old_ps <= 0 or old_ps >= 32768:
             continue
 
-        # Check space above loaded algo in RAM vs space below load_addr (keeping 4 KB stack)
-        code_end_aligned = (end_algo + 15) & ~0xF
+        # Check space above all algo+stack in RAM vs space below load_addr (keeping 4 KB stack)
+        highest_used = max(end_algo, getattr(fl, "begin_stack", 0) or 0, end_stack or 0)
+        code_end_aligned = (highest_used + 15) & ~0xF
         above_space = max(0, (ram.end + 1) - code_end_aligned)
-        below_space = max(0, load_addr - (end_stack + 4096)) if end_stack else 0
+        below_space = max(0, load_addr - (end_stack + 4096)) if (end_stack and end_stack < load_addr) else 0
 
         def best_ps(space_bytes):
             max_sz = min(32768, blk, space_bytes // 2)
@@ -957,11 +958,12 @@ def main():
             ram_buf = algo["page_buffers"][0]
             page_sz = old_ps or min_prog
 
-            # Boost page_sz up to 32 KB when RAM allows (same as 0x88 Turbo!)
+            # Boost page_sz up to 32 KB when RAM allows (never overlap code OR stack!)
             if 0x08000000 <= reg.start < 0x09000000 and sec_sz_default >= 16384:
-                code_end_aligned = (end_algo + 15) & ~0xF
+                highest_used = max(end_algo, sp, end_stack)
+                code_end_aligned = (highest_used + 15) & ~0xF
                 above = max(0, (ram_reg.end + 1) - code_end_aligned)
-                below = max(0, load_addr - (end_stack + 4096))
+                below = max(0, load_addr - (end_stack + 4096)) if end_stack < load_addr else 0
                 if above >= 32768:
                     page_sz = min(32768, sec_sz_default)
                     ram_buf = code_end_aligned
