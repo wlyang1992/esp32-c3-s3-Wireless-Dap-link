@@ -25,10 +25,15 @@
   - **多设备管理与闲时在线心跳**：支持保存多台 ESP32-C3 设备并自定义别名、多网卡 **UDP（`3241`）局域网扫描**、仪表盘/托盘一键切换设备、顶部发光在线状态徽章，以及 3 秒闲时 UDP 心跳（拔掉 USB 4–6 秒内自动显示离线，插回自动恢复）。
   - **双工作模式无缝切换**：支持在 **Keil 模式 (`elaphureLink`)** 与 **pyOCD 模式 (`烧录 / 读取 / GDB :3333`)** 间一键切换，并提供手动 **`GDB :3333 [ON/OFF]`** 独立开关（默认关闭，闲时零轮询不刷屏）。
   - **动态硬件管脚重映射 & 万用 Keil 驱动安装器**：图形化实时读写 7 个 ESP32-C3 硬件管脚（NVS 掉电保存），内置静态编译零依赖修复版 `elaphureLink.dll` 一键安装（彻底移除 `Todo: Autodetect Reset Type` 与 `Todo: HW Chip Reset after flash load` 弹窗）。
+- **离线脱机烧录器（4 MB Flash / 2.75 MB 专用存储分区）**
+  - 通过自定义分区表 `partitions.csv` 在 ESP32-C3 SuperMini（`ESP32C3FN4` 4 MB）上划出 **2.75 MB** 脱机专用分区（`0x140000–0x400000`），存储自包含 `C3OF` 离线包（FlashOS 算法机器码 + 扇区/页表 + 空白页压缩固件 + 全包 CRC32 校验）。
+  - 支持母片读出的完整 Bootloader+App `.bin`（打包时**自动跳过全 `0xFF` 空白页**节省空间并提速）以及 `.hex`/`.elf`/`.axf`，兼容任意 Keil 芯片包或 pyOCD 内置芯片，通过 Wi-Fi 一键上传（`POST /api/offline/upload`，上传时无需接目标板）。
+  - **纯脱机一键烧录（免电脑、免 Wi-Fi）**：C3 接电源连上目标板 SWD，**短按板载 `BOOT` 键（`GPIO9`）** 即刻开始烧录（**长按 3 秒仍为配网热点**）。支持烧录前**自动解除已有 RDP Level 1**、烧录后**可选自动开启 RDP Level 1**，以及硬件 `under-reset` 兜底连接。
+  - **板载蓝灯（`GPIO8`）状态指示**：短按触发后慢闪 1 秒 → 烧写过程每 250ms 规律闪烁 → **烧录成功常亮 / 烧录失败长灭**（状态锁定，直至下次触发）。
 - **无线 `pyOCD` 烧录、读片克隆与 VS Code GDB 调试（`espDapPc/c3_pyocd.py`）**
-  - **自动继承 Keil 芯片包（CMSIS-Pack）**：配置 Keil 根目录后自动解析 `TOOLS.INI`（`RTEPATH`），直接继承所有已安装的 DFP 芯片包（STM32 / AT32 / GD32 / MM32 / N32 / PY32 等）并自动列出目标 MCU。
+  - **自动继承 Keil 芯片包（CMSIS-Pack）**：配置 Keil 根目录后自动解析 `TOOLS.INI`（`RTEPATH`），直接继承所有已安装的 DFP 芯片包（STM32 / AT32 / GD32 / MM32 / N32 / PY32 等）并自动列出目标 MCU（自动关闭 Pack 防兼容芯片拦截脚本，完美兼容国产替代芯片）。
   - **接入 ESP32-C3 `0x88` FlashOS 高速流式引擎**：支持直接调用 Keil `.FLM` 与内置算法通过 `0x88` 四帧并发流水线烧录（完美支持 STM32H743 双 Bank 自动切分），Erase 与 Program 进度条分离显示，支持 `1–20 MHz` SWD 频率调节。
-  - **全功能烧录工具箱**：支持 `.hex` / `.elf` / `.axf` / `.bin`（`.bin` 可设起始地址保护 Bootloader）、**读取目标 Flash 导出为 `.hex`/`.bin`**、**`.bin` ↔ `.hex` 互转**、**一键克隆烧录到新板子**、**全片擦除（Chip Erase）** 以及 **STM32H7 无线一键解除读保护（RDP Level 1 → Level 0）**（烧录前自动检测 `OPTSR_CUR` 读保护状态）。
+  - **全功能烧录工具箱**：支持 `.hex` / `.elf` / `.axf` / `.bin`（`.bin` 可设起始地址保护 Bootloader）、**读取目标 Flash 导出为 `.hex`/`.bin`**、**`.bin` ↔ `.hex` 互转**、**一键克隆烧录到新板子**、**全片擦除（Chip Erase）** 以及 **全系列无线开启 / 解除读保护（RDP Level 1）**（支持 **STM32H7 / F4 / F2 / F7 / F1 / F0 / F3 / G4 / L4 / G0 / WB / WL** 及 GD32/APM32）。
   - **VS Code 无线断点调试**：打开仪表盘 `GDB :3333 [ON]` 即可配合 `Cortex-Debug` + `arm-none-eabi-gdb` 对 GCC `.elf` 或 Keil `.axf` 工程进行无线断点/单步调试（支持本地 ELF 代码缓存加速）。
 
 ---
@@ -44,8 +49,8 @@
 | SWD SWDIO | `GPIO0` | 硬件 SPI2 3-Wire 双向数据 |
 | 串口 2 TX | `GPIO20` | TCP 端口 `8081`（接第 2 路目标板 RX） |
 | 串口 2 RX | `GPIO21` | TCP 端口 `8081`（接第 2 路目标板 TX，内置上拉） |
-| 状态指示灯 | `GPIO8` | SuperMini 板载蓝灯（慢闪=联网/配网，常亮=就绪，快闪=通信中） |
-| 配网按键 | `GPIO9` | SuperMini 板载 BOOT 键（开机后长按 3 秒强制开配网热点） |
+| 状态指示灯 | `GPIO8` | SuperMini 板载蓝灯（联网：慢闪/常亮/快闪；脱机烧录：慢闪 1s → 250ms 闪烁 → 成功常亮 / 失败长灭） |
+| 功能按键 | `GPIO9` | SuperMini 板载 BOOT 键（**短按 = 脱机一键烧录**；**长按 3 秒 = 强制开配网热点**） |
 
 ---
 
@@ -61,7 +66,8 @@ idf.py build flash monitor
 ### 2. 运行 PC 客户端（支持 Keil 模式与 pyOCD / VS Code GCC 模式）
 1. 双击运行 `espDapPc/C3DAPLinkTray.exe`（双击右下角托盘图标打开现代化深色控制台）。
 2. **Keil 模式**：关闭 Keil 后，在 **设置与驱动 → 一键安装 / 更新修复版 Keil 驱动**（或双击 `espDapPc/driver/Install_Keil_Driver.bat`）安装驱动，然后在 Keil `Options for Target → Debug` 中选择 **`elaphureLink Debugger`** 即可无线烧录与调试。
-3. **pyOCD / GCC / 独立烧录模式**（需先 `pip install pyocd`）：切换至 **pyOCD 模式**，在 **烧录与读取** 页面选择继承的 Keil 芯片包、目标 MCU 与 SWD 频率（`1–20 MHz`），即可无线高速烧录 `.hex`/`.elf`/`.axf`/`.bin`、读取备份与克隆、全片擦除或解除 STM32H7 读保护；需要 VS Code 断点调试时，在仪表盘点开 **`GDB :3333 [ON]`** 即可。
+3. **pyOCD / GCC / 独立烧录模式**（需先 `pip install pyocd`）：切换至 **pyOCD 模式**，在 **烧录与读取** 页面选择继承的 Keil 芯片包、目标 MCU 与 SWD 频率（`1–20 MHz`），即可无线高速烧录 `.hex`/`.elf`/`.axf`/`.bin`、读取备份与克隆、全片擦除或无线开启/解除读保护；需要 VS Code 断点调试时，在仪表盘点开 **`GDB :3333 [ON]`** 即可。
+4. **离线脱机烧录模式**：切到左侧 **📦 离线烧录** 页面，勾选（或取消）**自动开启读保护 (RDP Level 1)** 后点击 **打包并上传到 C3 Flash**。上传完成后拔掉电脑，C3 通电连上目标板 SWD，**短按 `BOOT` 键** 即可脱机一键烧录（开启读保护后给目标板断电再上电一次即可正常启动）。
 
 ### 3. 重新编译 PC 客户端（Windows 原生免装 Visual Studio，兼容 Win7–Win11）
 ```powershell

@@ -25,10 +25,15 @@ A wireless CMSIS-DAP debugger and dual-channel high-speed UART-to-TCP bridge bui
   - **Multi-Device Management & Live Heartbeat**: save & switch between multiple ESP32-C3 devices with custom aliases, multi-NIC **UDP (`3241`) LAN discovery**, glowing Online/Connecting/Offline header badge, and 3-second idle UDP heartbeat detection (detects USB unplug within 4–6 seconds).
   - **Dual Work Modes**: switch seamlessly between **Keil Mode (`elaphureLink`)** and **pyOCD Mode (`Flash / Read / GDB :3333`)**, with an explicit manual **`GDB :3333 [ON/OFF]`** toggle (default OFF for zero idle SWD polling).
   - **Live GPIO Pin Remapping & Universal Keil Driver Installer**: dynamically read/save all 7 ESP32-C3 pins (NVS persistent), and one-click install the bundled statically linked, zero-dependency patched `elaphureLink.dll` (removes upstream `Todo: Autodetect Reset Type` and `Todo: HW Chip Reset after flash load` popups).
+- **Standalone Offline Flash Programmer (4 MB Flash / 2.75 MB Dedicated Partition)**
+  - Custom `partitions.csv` allocates **2.75 MB** (`0x140000–0x400000`) on ESP32-C3 SuperMini (`ESP32C3FN4` 4 MB) to store a self-contained `C3OF` offline bundle (FlashOS algorithm + sector/page tables + blank-page-compressed firmware + CRC32).
+  - Supports full Bootloader+App `.bin` dumps (automatically skipping all-`0xFF` blank pages) as well as `.hex`/`.elf`/`.axf` from any Keil Pack or built-in pyOCD target, uploaded via Wi-Fi (`POST /api/offline/upload`, no target board required during upload).
+  - **One-Button Offline Operation (No PC / No Wi-Fi needed)**: short-press the onboard **`BOOT` button (`GPIO9`)** to flash targets standalone (long-press 3s still launches Wi-Fi setup AP). Supports **auto-unlocking existing RDP Level 1** before flashing, **optional auto-enable RDP Level 1** after flashing, and hardware **Connect-Under-Reset** fallback.
+  - **Clear Onboard LED (`GPIO8`) Feedback**: 1s slow blink on button trigger → 250ms rhythmic blink while flashing → **solid ON** on success / **solid OFF** on failure (locked until next trigger).
 - **Wireless `pyOCD` Flasher, Cloner & VS Code GDB Bridge (`espDapPc/c3_pyocd.py`)**
-  - **Keil CMSIS-Pack Inheritance**: automatically parses Keil `TOOLS.INI` (`RTEPATH`) to inherit all installed DFP packs (STM32, AT32, GD32, MM32, N32, PY32, etc.) and populate target MCUs.
+  - **Keil CMSIS-Pack Inheritance**: automatically parses Keil `TOOLS.INI` (`RTEPATH`) to inherit all installed DFP packs (STM32, AT32, GD32, MM32, N32, PY32, etc.) and populate target MCUs (disables pack anti-clone debug sequences for full compatibility with pin-compatible MCUs).
   - **ESP32-C3 `0x88` FlashOS Streaming Turbo**: drives any Keil `.FLM` or built-in Flash algorithm over C3's `0x88` 4-frame TCP pipeline with dual-bank support (e.g., STM32H743 Bank1+Bank2), split **Erase** & **Program** progress bars, and `1–20 MHz` SWD clock selection.
-  - **Full Toolbox**: flash `.hex`/`.elf`/`.axf`/`.bin` (with `.bin` start address setting to protect Bootloaders), **Read Flash** to `.hex`/`.bin`, **`.bin` ↔ `.hex` conversion**, **Clone Dump to Target**, **Full Chip Erase**, and **STM32H7 Wireless RDP Level 1 Unlock** (with automatic `OPTSR_CUR` protection detection).
+  - **Full Toolbox**: flash `.hex`/`.elf`/`.axf`/`.bin` (with `.bin` start address setting to protect Bootloaders), **Read Flash** to `.hex`/`.bin`, **`.bin` ↔ `.hex` conversion**, **Clone Dump to Target**, **Full Chip Erase**, and **Wireless RDP Level 1 Lock & Unlock** for **STM32H7 / F4 / F2 / F7 / F1 / F0 / F3 / G4 / L4 / G0 / WB / WL** (plus GD32/APM32).
   - **VS Code Wireless Debugging**: turn on `GDB :3333 [ON]` to debug GCC `.elf` or Keil `.axf` projects wirelessly via `Cortex-Debug` + `arm-none-eabi-gdb` (with local ELF code caching).
 
 ---
@@ -44,8 +49,8 @@ A wireless CMSIS-DAP debugger and dual-channel high-speed UART-to-TCP bridge bui
 | SWD SWDIO | `GPIO0` | Hardware SPI2 3-Wire bidirectional MOSI |
 | UART 2 TX | `GPIO20` | TCP Port `8081` (connect to 2nd target RX) |
 | UART 2 RX | `GPIO21` | TCP Port `8081` (connect to 2nd target TX, internal pull-up) |
-| Status LED | `GPIO8` | Onboard blue LED (slow blink = connecting, solid = ready, fast blink = active) |
-| Setup Button | `GPIO9` | Onboard BOOT button (hold 3s after boot to launch setup AP) |
+| Status LED | `GPIO8` | Onboard blue LED (Wi-Fi: slow/solid/fast; Offline flash: 1s slow → 250ms blink → solid ON = OK / OFF = fail) |
+| BOOT Button | `GPIO9` | Onboard BOOT button (**short press = trigger offline flash**; **hold 3s = launch setup AP**) |
 
 ---
 
@@ -61,7 +66,8 @@ On first boot without saved credentials, connect to Wi-Fi **`C3-DAPLink-Setup`**
 ### 2. Run PC Client (Keil Mode or pyOCD / VS Code GCC Mode)
 1. Launch `espDapPc/C3DAPLinkTray.exe` (double-click the tray icon to open the Modern Dark Dashboard).
 2. **Keil Mode**: close Keil MDK, open **Settings → Install / Update Patched Keil Driver** (or run `espDapPc/driver/Install_Keil_Driver.bat`), select your Keil directory, then choose **elaphureLink Debugger** in Keil `Options for Target → Debug`.
-3. **pyOCD / GCC / Standalone Flash Mode** (requires `pip install pyocd`): switch to **pyOCD Mode**, open **Flash & Read** to select an inherited Keil Pack & Target MCU, pick SWD clock (`1–20 MHz`), and flash `.hex`/`.elf`/`.axf`/`.bin`, read/clone Flash, Chip Erase, or unlock STM32H7 RDP wirelessly. Toggle **`GDB :3333 [ON]`** on the Dashboard when debugging in VS Code (`Cortex-Debug`).
+3. **pyOCD / GCC / Standalone Flash Mode** (requires `pip install pyocd`): switch to **pyOCD Mode**, open **Flash & Read** to select an inherited Keil Pack & Target MCU, pick SWD clock (`1–20 MHz`), and flash `.hex`/`.elf`/`.axf`/`.bin`, read/clone Flash, Chip Erase, or Lock/Unlock RDP wirelessly. Toggle **`GDB :3333 [ON]`** on the Dashboard when debugging in VS Code (`Cortex-Debug`).
+4. **Offline Programmer Mode**: open **Offline Flash** in the sidebar, optionally check **Auto-enable RDP Level 1**, and click **Pack & Upload to C3**. Once uploaded, unplug PC, power the C3, wire SWD to any target board, and **short-press the `BOOT` button** to flash standalone (power-cycle the target board once if RDP Level 1 was enabled).
 
 ### 3. Rebuild PC Client (No Visual Studio Required, Win7–Win11 Compatible)
 ```powershell
