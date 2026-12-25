@@ -935,11 +935,11 @@ def main():
                 algo = flm.get_pyocd_flash_algo(flm.page_size, ram_reg)
                 sec_sizes = flm.sector_sizes
                 old_ps = flm.page_size
-            elif isinstance(getattr(reg, "flm", None), dict):
-                algo = dict(reg.flm)
+            elif isinstance(getattr(reg, "flm", None), dict) or isinstance(getattr(reg, "_algo", None), dict):
+                algo = dict(reg.flm if isinstance(getattr(reg, "flm", None), dict) else reg._algo)
                 sec_sz_default = reg.blocksize or 0x20000
-                sec_sizes = [(0, sec_sz_default)]
-                old_ps = reg.page_size or algo.get("min_program_length", 1024)
+                sec_sizes = algo.get("sector_sizes") or [(0, sec_sz_default)]
+                old_ps = reg.page_size or algo.get("page_size") or algo.get("min_program_length", 1024)
                 ram_reg = mem_map.get_region_for_address(algo["load_address"]) or default_ram
             else:
                 print(f"[ERROR] Region {reg.name} has no FlashOS algorithm.", file=sys.stderr)
