@@ -1,4 +1,5 @@
 #include "web_console.h"
+#include "offline_flash.h"
 #include "uart_bridge.h"
 #include "swd_driver.h"
 #include "pin_config.h"
@@ -435,7 +436,8 @@ esp_err_t web_console_init(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.task_priority = 4;
-    config.max_uri_handlers = 12;
+    config.max_uri_handlers = 16;
+    config.recv_wait_timeout = 15;
 
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);
@@ -463,6 +465,7 @@ esp_err_t web_console_init(void)
     httpd_register_uri_handler(server, &uri_wifi);
     httpd_register_uri_handler(server, &uri_pins_g);
     httpd_register_uri_handler(server, &uri_pins_p);
+    offline_flash_register_httpd(server);
 
     ESP_LOGI(TAG, "网页控制台与扫描配网服务已就绪! 主页: http://<IP>/ | 配网: http://<IP>/wifi");
     return ESP_OK;

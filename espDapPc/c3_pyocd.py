@@ -17,11 +17,14 @@ Examples:
 """
 
 import argparse
+import http.client
+import json
 import os
 import socket
 import struct
 import sys
 import time
+import zlib
 from collections import deque
 
 from pyocd.core.session import Session
@@ -713,6 +716,13 @@ def main():
     p_sk = sub.add_parser("scan-keil", help="Scan installed DFP packs from a Keil MDK root directory")
     p_sk.add_argument("keil_dir", help="Keil MDK root directory (containing TOOLS.INI)")
 
+    p_uo = sub.add_parser("upload-offline", help="Pack FlashOS algo + firmware and upload to ESP32-C3 offline Flash")
+    add_common(p_uo)
+    p_uo.add_argument("file", help="Path to .hex / .elf / .axf / .bin firmware file")
+    p_uo.add_argument("--base-address", type=lambda x: int(x, 0), default=None, help="Base address for .bin")
+    p_uo.add_argument("--chip-erase", action="store_true", help="Use full chip erase when flashing offline")
+    p_uo.add_argument("--no-reset", action="store_true", help="Do not reset target after offline flashing")
+
     args = parser.parse_args()
 
     if args.cmd == "convert":
@@ -803,6 +813,266 @@ def main():
         for label, path in found:
             print(f"{label}|{path}")
         return
+
+    if args.cmd == "upload-offline":
+        if not os.path.exists(args.file):
+            print(f"[ERROR] File not found: {args.file}", file=sys.stderr)
+            sys.exit(1)
+
+        # Build offline bundle WITHOUT requiring a target MCU to be physically connected!
+        segments = load_firmware_segments(args.file, args.base_address)
+        if not segments:
+            print("[ERROR] Firmware file contains no loadable data.", file=sys.stderr)
+            sys.exit(1)
+
+        target_name = args.target.lower()
+        mem_map = None
+        if args.pack:
+            from pyocd.target.pack.cmsis_pack import CmsisPack
+            for pk in args.pack:
+                p = CmsisPack(pk)
+                for dev in p.devices:
+                    if dev.part_number.lower() == target_name:
+                        mem_map = dev.memory_map
+                        break
+                if mem_map is not None:
+                    break
+        if mem_map is None:
+            from pyocd.target import TARGET
+            t_cls = TARGET.get(target_name)
+            if t_cls is None:
+                print(f"[ERROR] Unknown target '{args.target}'. Select a Keil Pack or valid built-in target.", file=sys.stderr)
+                sys.exit(1)
+            mem_map = getattr(t_cls, "MEMORY_MAP", None)
+        if mem_map is None:
+            print(f"[ERROR] Could not resolve memory map for target '{args.target}'.", file=sys.stderr)
+            sys.exit(1)
+
+        # Map segments to Flash regions & extract FlashOS algorithm + sectors + merged pages
+        region_chunks = []
+        region_idx_map = {}
+        for seg_addr, seg_data in segments:
+            pos = 0
+            while pos < len(seg_data):
+                cur_addr = seg_addr + pos
+                reg = mem_map.get_region_for_address(cur_addr)
+                if reg is None or not reg.is_flash:
+                    print(f"[ERROR] Address 0x{cur_addr:08X} is not in any Flash region of {args.target}.", file=sys.stderr)
+                    sys.exit(1)
+                take = min(len(seg_data) - pos, (reg.end + 1) - cur_addr)
+                if reg not in region_idx_map:
+                    region_idx_map[reg] = len(region_chunks)
+                    region_chunks.append((reg, []))
+                region_chunks[region_idx_map[reg]][1].append((cur_addr, seg_data[pos:pos + take]))
+                pos += take
+
+        if len(region_chunks) > 4:
+            print(f"[ERROR] Too many Flash regions ({len(region_chunks)} > 4).", file=sys.stderr)
+            sys.exit(1)
+
+        from pyocd.core.memory_map import MemoryType
+        default_ram = mem_map.get_default_region_of_type(MemoryType.RAM)
+        if default_ram is None:
+            print("[ERROR] Target has no RAM region for FlashOS algorithm.", file=sys.stderr)
+            sys.exit(1)
+
+        packed_regions = []
+        total_fw_bytes = 0
+        for reg, chunks in region_chunks:
+            if getattr(reg, "flm", None) is not None and hasattr(reg.flm, "get_pyocd_flash_algo"):
+                flm = reg.flm
+                sec_sz_default = flm.sector_sizes[0][1] if flm.sector_sizes else 0x20000
+                ram_start = reg._attributes.get("_RAMstart", default_ram.start)
+                ram_reg = mem_map.get_region_for_address(ram_start) or default_ram
+                algo = flm.get_pyocd_flash_algo(flm.page_size, ram_reg)
+                sec_sizes = flm.sector_sizes
+                old_ps = flm.page_size
+            elif isinstance(getattr(reg, "flm", None), dict):
+                algo = dict(reg.flm)
+                sec_sz_default = reg.blocksize or 0x20000
+                sec_sizes = [(0, sec_sz_default)]
+                old_ps = reg.page_size or algo.get("min_program_length", 1024)
+                ram_reg = mem_map.get_region_for_address(algo["load_address"]) or default_ram
+            else:
+                print(f"[ERROR] Region {reg.name} has no FlashOS algorithm.", file=sys.stderr)
+                sys.exit(1)
+
+            ins = algo["instructions"]
+            algo_bytes = struct.pack(f"<{len(ins)}I", *ins)
+            load_addr = algo["load_address"]
+            end_algo = load_addr + len(algo_bytes)
+            end_stack = algo.get("end_stack", ram_reg.start)
+            sp = algo["begin_stack"]
+            sb = algo["static_base"]
+            break_ptr = load_addr + 1
+            min_prog = max(32, algo.get("min_program_length", old_ps or 1024))
+            ram_buf = algo["page_buffers"][0]
+            page_sz = old_ps or min_prog
+
+            # Boost page_sz up to 32 KB when RAM allows (same as 0x88 Turbo!)
+            if 0x08000000 <= reg.start < 0x09000000 and sec_sz_default >= 16384:
+                code_end_aligned = (end_algo + 15) & ~0xF
+                above = max(0, (ram_reg.end + 1) - code_end_aligned)
+                below = max(0, load_addr - (end_stack + 4096))
+                if above >= 32768:
+                    page_sz = min(32768, sec_sz_default)
+                    ram_buf = code_end_aligned
+                elif below >= 16384:
+                    page_sz = min(16384, sec_sz_default)
+                    ram_buf = (load_addr - page_sz) & ~0xF
+                    sp = ram_buf
+
+            # Helper to resolve sector (base, size) for an address in this region
+            def get_sec(addr):
+                off_in_reg = addr - reg.start
+                s_sz = sec_sz_default
+                for s_off, sz in sec_sizes:
+                    if off_in_reg >= s_off:
+                        s_sz = sz
+                base = reg.start + ((off_in_reg // s_sz) * s_sz)
+                return base, s_sz
+
+            seen_secs = {}
+            page_map = {}
+            for c_addr, c_data in chunks:
+                total_fw_bytes += len(c_data)
+                a = c_addr
+                end = c_addr + len(c_data)
+                while a < end:
+                    sb_addr, s_sz = get_sec(a)
+                    seen_secs[sb_addr] = s_sz
+                    a = sb_addr + s_sz
+                p_off = 0
+                while p_off < len(c_data):
+                    addr = c_addr + p_off
+                    p_base = (addr // page_sz) * page_sz
+                    in_page = addr - p_base
+                    take = min(len(c_data) - p_off, page_sz - in_page)
+                    entry = page_map.get(p_base)
+                    if entry is None:
+                        entry = [bytearray(b"\xFF") * page_sz, 0]
+                        page_map[p_base] = entry
+                    entry[0][in_page:in_page + take] = c_data[p_off:p_off + take]
+                    if in_page + take > entry[1]:
+                        entry[1] = in_page + take
+                    p_off += take
+
+            secs = sorted(seen_secs.items())
+            pages = []
+            for p_base in sorted(page_map.keys()):
+                buf, max_end = page_map[p_base]
+                aligned_len = ((max_end + min_prog - 1) // min_prog) * min_prog
+                aligned_len = min(page_sz, max(min_prog, aligned_len))
+                pages.append((p_base, bytes(buf[:aligned_len])))
+
+            packed_regions.append({
+                "region_start": reg.start,
+                "load_addr": load_addr,
+                "break_ptr": break_ptr,
+                "sp": sp,
+                "sb": sb,
+                "pc_init": algo["pc_init"] & ~1,
+                "pc_uninit": algo["pc_unInit"] & ~1,
+                "pc_erase_sector": algo["pc_erase_sector"] & ~1,
+                "pc_erase_all": algo.get("pc_eraseAll", 0xFFFFFFFF),
+                "pc_program_page": algo["pc_program_page"] & ~1,
+                "ram_buf": ram_buf,
+                "page_sz": page_sz,
+                "algo_bytes": algo_bytes,
+                "secs": secs,
+                "pages": pages,
+            })
+
+        # Serialize C3OF offline package binary
+        HEADER_SIZE = 256
+        REG_DESC_SIZE = 72
+        cursor = HEADER_SIZE + len(packed_regions) * REG_DESC_SIZE
+        reg_descs = bytearray()
+        body_blobs = bytearray()
+
+        for pr in packed_regions:
+            algo_off = cursor
+            algo_b = pr["algo_bytes"]
+            body_blobs.extend(algo_b)
+            cursor += len(algo_b)
+            while cursor % 4 != 0:
+                body_blobs.append(0xFF)
+                cursor += 1
+
+            sec_off = cursor
+            for sa, ss in pr["secs"]:
+                body_blobs.extend(struct.pack("<II", sa, ss))
+                cursor += 8
+
+            page_tbl_off = cursor
+            data_cursor = page_tbl_off + len(pr["pages"]) * 12
+            page_tbl = bytearray()
+            page_data = bytearray()
+            for p_addr, p_bytes in pr["pages"]:
+                page_tbl.extend(struct.pack("<III", p_addr, data_cursor, len(p_bytes)))
+                page_data.extend(p_bytes)
+                data_cursor += len(p_bytes)
+            body_blobs.extend(page_tbl)
+            body_blobs.extend(page_data)
+            cursor = data_cursor
+
+            reg_descs.extend(struct.pack(
+                "<18I",
+                pr["region_start"], pr["load_addr"], pr["break_ptr"], pr["sp"], pr["sb"],
+                pr["pc_init"], pr["pc_uninit"], pr["pc_erase_sector"], pr["pc_erase_all"],
+                pr["pc_program_page"], pr["ram_buf"], pr["page_sz"],
+                algo_off, len(algo_b), sec_off, len(pr["secs"]), page_tbl_off, len(pr["pages"]),
+            ))
+
+        payload = bytes(reg_descs) + bytes(body_blobs)
+        total_size = HEADER_SIZE + len(payload)
+        payload_crc = zlib.crc32(payload) & 0xFFFFFFFF
+        flags = (0 if args.no_reset else 1) | (2 if args.chip_erase else 0)
+        t_bytes = args.target.encode("utf-8")[:47].ljust(48, b"\x00")
+        fw_bytes = os.path.basename(args.file).encode("utf-8")[:63].ljust(64, b"\x00")
+        header = struct.pack(
+            "<8I",
+            0x464F3343, 1, total_size, payload_crc, args.freq, len(packed_regions), flags, 0
+        ) + t_bytes + fw_bytes + (b"\x00" * 112)
+        assert len(header) == HEADER_SIZE
+        pkg = header + payload
+
+        print(
+            f"[C3-Offline] Packed {os.path.basename(args.file)} ({total_fw_bytes / 1024.0:.1f} KB fw -> "
+            f"{total_size / 1024.0:.1f} KB bundle, {len(packed_regions)} bank(s), SWD={args.freq // 1000000} MHz, CRC=0x{payload_crc:08X})",
+            flush=True,
+        )
+        print(f"[C3-Offline] Uploading to http://{args.ip}/api/offline/upload ...", flush=True)
+        t0 = time.time()
+        conn = http.client.HTTPConnection(args.ip, 80, timeout=30)
+        conn.putrequest("POST", "/api/offline/upload")
+        conn.putheader("Content-Type", "application/octet-stream")
+        conn.putheader("Content-Length", str(len(pkg)))
+        conn.endheaders()
+
+        sent = 0
+        last_pct = -1
+        CHUNK = 4096
+        while sent < len(pkg):
+            part = pkg[sent:sent + CHUNK]
+            conn.send(part)
+            sent += len(part)
+            pct = int((sent * 100) / len(pkg))
+            if pct != last_pct:
+                last_pct = pct
+                print(f"PROG_PROGRESS:{pct}", flush=True)
+
+        resp = conn.getresponse()
+        resp_body = resp.read().decode("utf-8", errors="ignore")
+        conn.close()
+        dt = max(0.01, time.time() - t0)
+        if resp.status == 200 and '"ok":true' in resp_body:
+            print(f"[C3-Offline] Upload & CRC32 verify SUCCESS in {dt:.2f}s ({(len(pkg) / 1024.0) / dt:.1f} KB/s)!", flush=True)
+            print("[C3-Offline] You can now unplug PC and short-press BOOT button on ESP32-C3 to flash targets offline!", flush=True)
+            return
+        else:
+            print(f"[ERROR] ESP32-C3 rejected upload (HTTP {resp.status}): {resp_body}", file=sys.stderr)
+            sys.exit(1)
 
     print(f"[C3-pyOCD] Connecting to {args.ip}:{args.port_dap} (target={args.target}, SWD={args.freq} Hz)...")
     with open_session(args) as session:

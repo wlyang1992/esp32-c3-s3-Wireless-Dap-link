@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,14 +31,29 @@ namespace C3DAPLinkTray
         // Sidebar buttons
         private Button _navDashboard;
         private Button _navFlash;
+        private Button _navOffline;
         private Button _navPins;
         private Button _navSettings;
 
         // Pages
         private Grid _pageDashboard;
         private Grid _pageFlash;
+        private Grid _pageOffline;
         private Grid _pagePins;
         private Grid _pageSettings;
+
+        // Offline Flash controls
+        private TextBlock _lblOffStatus;
+        private TextBlock _lblOffTarget;
+        private TextBlock _lblOffFw;
+        private TextBlock _lblOffSize;
+        private TextBox _txtOffLog;
+        private ProgressBar _pbOffProg;
+        private TextBlock _lblOffPct;
+        private Button _btnOffUpload;
+        private Button _btnOffTrigger;
+        private Button _btnOffClear;
+        private Button _btnOffRefresh;
 
         // Dashboard controls
         private ComboBox _cmbDevices;
@@ -101,7 +119,12 @@ namespace C3DAPLinkTray
             new Dictionary<string, Dictionary<string, string>>
         {
             { "en", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Read" }, { "nav_pins", "🔌  GPIO Pins" }, { "nav_set", "⚙  Settings" },
+                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Read" }, { "nav_off", "📦  Offline Flash" }, { "nav_pins", "🔌  GPIO Pins" }, { "nav_set", "⚙  Settings" },
+                { "sec_off_st", "ESP32-C3 Onboard Offline Storage (2.75 MB Partition)" },
+                { "sec_off_up", "Pack FlashOS Algorithm + Firmware & Upload to ESP32-C3" },
+                { "btn_off_ref", "Refresh" }, { "btn_off_run", "Trigger Offline Flash" }, { "btn_off_clr", "Clear" },
+                { "btn_off_up", "Pack & Upload to C3" },
+                { "off_hint", "Uses the Pack / Target MCU / Firmware / SWD Clock selected in 'Flash & Read'. Once uploaded, unplug PC and short-press BOOT button on ESP32-C3 to flash targets standalone (long-press 3s = Wi-Fi AP)." },
                 { "sec_dev", "Device & Work Mode" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "Connect" }, { "btn_reset", "nRESET Target" }, { "btn_web", "Web Console" },
                 { "lbl_mode", "Work Mode:" }, { "mode_keil", "Keil Mode (elaphureLink)" }, { "mode_pyocd", "pyOCD Mode (Flash / GDB :3333)" },
                 { "sec_uart", "Dual High-Speed Wireless UART (Up to 2.5 Mbps)" }, { "btn_apply", "Apply" },
@@ -124,7 +147,12 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Includes zero-dependency patched elaphureLink.dll (no Autodetect/HW Reset popups)." }
             } },
             { "zh", new Dictionary<string, string> {
-                { "nav_dash", "⚡  仪表盘" }, { "nav_flash", "🚀  烧录与读取" }, { "nav_pins", "🔌  硬件管脚" }, { "nav_set", "⚙  设置与驱动" },
+                { "nav_dash", "⚡  仪表盘" }, { "nav_flash", "🚀  烧录与读取" }, { "nav_off", "📦  离线烧录" }, { "nav_pins", "🔌  硬件管脚" }, { "nav_set", "⚙  设置与驱动" },
+                { "sec_off_st", "ESP32-C3 内置脱机存储状态（2.75 MB 专用分区）" },
+                { "sec_off_up", "打包下载算法 + 固件并上传到 ESP32-C3（免接目标板）" },
+                { "btn_off_ref", "刷新状态" }, { "btn_off_run", "立即触发脱机烧录" }, { "btn_off_clr", "清空缓存" },
+                { "btn_off_up", "打包并上传到 C3 Flash" },
+                { "off_hint", "自动使用「烧录与读取」页选定的芯片包、目标 MCU、固件和 SWD 频率。上传完成后即可拔掉电脑，C3 通电接目标板 SWD，短按 C3 板载 BOOT 键即可脱机一键烧录（长按 3 秒仍为配网）。" },
                 { "sec_dev", "设备连接与工作模式" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "连接" }, { "btn_reset", "硬件复位 (nRESET)" }, { "btn_web", "网页控制台" },
                 { "lbl_mode", "工作模式:" }, { "mode_keil", "Keil 烧录模式 (elaphureLink)" }, { "mode_pyocd", "pyOCD 烧录 / GDB 调试 (:3333)" },
                 { "sec_uart", "双路高速无线串口（最高 2.5 Mbps）" }, { "btn_apply", "应用" },
@@ -147,7 +175,12 @@ namespace C3DAPLinkTray
                 { "drv_hint", "内置零依赖静态编译修复版 elaphureLink.dll（彻底移除 Autodetect / 复位弹窗）。" }
             } },
             { "ru", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Панель" }, { "nav_flash", "🚀  Прошивка и чтение" }, { "nav_pins", "🔌  Пины GPIO" }, { "nav_set", "⚙  Настройки" },
+                { "nav_dash", "⚡  Панель" }, { "nav_flash", "🚀  Прошивка и чтение" }, { "nav_off", "📦  Автоном. прошив." }, { "nav_pins", "🔌  Пины GPIO" }, { "nav_set", "⚙  Настройки" },
+                { "sec_off_st", "Встроенное хранилище ESP32-C3 (2.75 МБ)" },
+                { "sec_off_up", "Упаковать FlashOS + прошивку и загрузить в C3" },
+                { "btn_off_ref", "Обновить" }, { "btn_off_run", "Запустить прошивку" }, { "btn_off_clr", "Очистить" },
+                { "btn_off_up", "Упаковать и загрузить в C3" },
+                { "off_hint", "Использует настройки из вкладки «Прошивка». После загрузки отключите ПК и коротко нажмите BOOT на C3 для автономной прошивки." },
                 { "sec_dev", "Устройство и режим работы" }, { "lbl_ip", "IP ESP32-C3:" }, { "btn_conn", "Подключить" }, { "btn_reset", "Сброс nRESET" }, { "btn_web", "Веб-консоль" },
                 { "lbl_mode", "Режим:" }, { "mode_keil", "Режим Keil (elaphureLink)" }, { "mode_pyocd", "Режим pyOCD (Flash / GDB :3333)" },
                 { "sec_uart", "Два скоростных UART по Wi-Fi (до 2.5 Mbps)" }, { "btn_apply", "Применить" },
@@ -170,7 +203,12 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Включён исправленный elaphureLink.dll без всплывающих окон Todo." }
             } },
             { "ja", new Dictionary<string, string> {
-                { "nav_dash", "⚡  ダッシュボード" }, { "nav_flash", "🚀  書込・読出" }, { "nav_pins", "🔌  GPIO ピン" }, { "nav_set", "⚙  設定" },
+                { "nav_dash", "⚡  ダッシュボード" }, { "nav_flash", "🚀  書込・読出" }, { "nav_off", "📦  オフライン書込" }, { "nav_pins", "🔌  GPIO ピン" }, { "nav_set", "⚙  設定" },
+                { "sec_off_st", "ESP32-C3 内蔵オフライン保存領域 (2.75 MB)" },
+                { "sec_off_up", "FlashOS アルゴリズム + FW をパックして C3 へ転送" },
+                { "btn_off_ref", "更新" }, { "btn_off_run", "オフライン書込実行" }, { "btn_off_clr", "消去" },
+                { "btn_off_up", "パックして C3 へ転送" },
+                { "off_hint", "「書込・読出」タブで選択中の Pack・MCU・FW・SWD 周波数を使用します。転送後は PC 不要で C3 の BOOT ボタン短押しで書込できます。" },
                 { "sec_dev", "デバイス接続・動作モード" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "接続" }, { "btn_reset", "ターゲットリセット" }, { "btn_web", "Web コンソール" },
                 { "lbl_mode", "動作モード:" }, { "mode_keil", "Keil モード (elaphureLink)" }, { "mode_pyocd", "pyOCD モード (書込 / GDB :3333)" },
                 { "sec_uart", "デュアル高速ワイヤレス UART (最大 2.5 Mbps)" }, { "btn_apply", "適用" },
@@ -193,7 +231,12 @@ namespace C3DAPLinkTray
                 { "drv_hint", "ポップアップ修正済み elaphureLink.dll を同梱しています。" }
             } },
             { "de", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Lesen" }, { "nav_pins", "🔌  GPIO-Pins" }, { "nav_set", "⚙  Einstellungen" },
+                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Lesen" }, { "nav_off", "📦  Offline-Flash" }, { "nav_pins", "🔌  GPIO-Pins" }, { "nav_set", "⚙  Einstellungen" },
+                { "sec_off_st", "ESP32-C3 Offline-Speicher (2,75 MB Partition)" },
+                { "sec_off_up", "FlashOS-Algorithmus + Firmware packen & hochladen" },
+                { "btn_off_ref", "Aktualisieren" }, { "btn_off_run", "Offline-Flash starten" }, { "btn_off_clr", "Leeren" },
+                { "btn_off_up", "Packen & auf C3 laden" },
+                { "off_hint", "Nutzt Pack/MCU/Firmware/SWD aus 'Flash & Lesen'. Danach PC abziehen und BOOT-Taste am C3 kurz drücken zum Offline-Flashen." },
                 { "sec_dev", "Gerät & Arbeitsmodus" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "Verbinden" }, { "btn_reset", "Ziel zurücksetzen" }, { "btn_web", "Webkonsole" },
                 { "lbl_mode", "Modus:" }, { "mode_keil", "Keil-Modus (elaphureLink)" }, { "mode_pyocd", "pyOCD-Modus (Flash / GDB :3333)" },
                 { "sec_uart", "Dual High-Speed Wireless UART (bis 2,5 Mbps)" }, { "btn_apply", "Anwenden" },
@@ -216,7 +259,12 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Enthält gepatchte elaphureLink.dll ohne Todo-Popups." }
             } },
             { "es", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Panel" }, { "nav_flash", "🚀  Flashear y Leer" }, { "nav_pins", "🔌  Pines GPIO" }, { "nav_set", "⚙  Ajustes" },
+                { "nav_dash", "⚡  Panel" }, { "nav_flash", "🚀  Flashear y Leer" }, { "nav_off", "📦  Flash Offline" }, { "nav_pins", "🔌  Pines GPIO" }, { "nav_set", "⚙  Ajustes" },
+                { "sec_off_st", "Almacenamiento Offline ESP32-C3 (2.75 MB)" },
+                { "sec_off_up", "Empaquetar FlashOS + Firmware y subir al C3" },
+                { "btn_off_ref", "Actualizar" }, { "btn_off_run", "Iniciar Flash Offline" }, { "btn_off_clr", "Limpiar" },
+                { "btn_off_up", "Empaquetar y subir a C3" },
+                { "off_hint", "Usa el Pack/MCU/Firmware/SWD de 'Flashear'. Tras subir, desconecte el PC y pulse brevemente BOOT en el C3 para grabar sin PC." },
                 { "sec_dev", "Dispositivo y Modo" }, { "lbl_ip", "IP ESP32-C3:" }, { "btn_conn", "Conectar" }, { "btn_reset", "Reiniciar nRESET" }, { "btn_web", "Consola Web" },
                 { "lbl_mode", "Modo:" }, { "mode_keil", "Modo Keil (elaphureLink)" }, { "mode_pyocd", "Modo pyOCD (Flash / GDB :3333)" },
                 { "sec_uart", "UART inalámbrico dual (hasta 2.5 Mbps)" }, { "btn_apply", "Aplicar" },
@@ -641,10 +689,12 @@ namespace C3DAPLinkTray
             var sideStack = new StackPanel();
             _navDashboard = BindB(MakeNavBtn("", () => ShowPage(0)), "nav_dash");
             _navFlash = BindB(MakeNavBtn("", () => ShowPage(1)), "nav_flash");
+            _navOffline = BindB(MakeNavBtn("", () => { ShowPage(4); RefreshOfflineInfoAsync(); }), "nav_off");
             _navPins = BindB(MakeNavBtn("", () => { ShowPage(2); LoadPinsFromDeviceAsync(); }), "nav_pins");
             _navSettings = BindB(MakeNavBtn("", () => ShowPage(3)), "nav_set");
             sideStack.Children.Add(_navDashboard);
             sideStack.Children.Add(_navFlash);
+            sideStack.Children.Add(_navOffline);
             sideStack.Children.Add(_navPins);
             sideStack.Children.Add(_navSettings);
             sidebar.Child = sideStack;
@@ -655,11 +705,13 @@ namespace C3DAPLinkTray
 
             _pageDashboard = BuildDashboardPage();
             _pageFlash = BuildFlashPage();
+            _pageOffline = BuildOfflinePage();
             _pagePins = BuildPinsPage();
             _pageSettings = BuildSettingsPage();
 
             contentHost.Children.Add(_pageDashboard);
             contentHost.Children.Add(_pageFlash);
+            contentHost.Children.Add(_pageOffline);
             contentHost.Children.Add(_pagePins);
             contentHost.Children.Add(_pageSettings);
             body.Children.Add(contentHost);
@@ -704,8 +756,9 @@ namespace C3DAPLinkTray
             _pageFlash.Visibility = (idx == 1) ? Visibility.Visible : Visibility.Collapsed;
             _pagePins.Visibility = (idx == 2) ? Visibility.Visible : Visibility.Collapsed;
             _pageSettings.Visibility = (idx == 3) ? Visibility.Visible : Visibility.Collapsed;
+            _pageOffline.Visibility = (idx == 4) ? Visibility.Visible : Visibility.Collapsed;
 
-            Button[] navs = { _navDashboard, _navFlash, _navPins, _navSettings };
+            Button[] navs = { _navDashboard, _navFlash, _navPins, _navSettings, _navOffline };
             for (int i = 0; i < navs.Length; i++)
             {
                 navs[i].Background = (i == idx) ? Hex("#1D4ED8") : Brushes.Transparent;
@@ -1158,6 +1211,325 @@ namespace C3DAPLinkTray
             _btnDoClone.Click += (s, e) => ExecuteFlash(_txtReadFile.Text.Trim().Trim('"'), _txtReadAddr.Text.Trim(), "CLONE FLASH");
 
             return g;
+        }
+
+        // ==================== PAGE 4: OFFLINE FLASH ====================
+        private Grid BuildOfflinePage()
+        {
+            var g = new Grid();
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // Card 1: Onboard Storage Status
+            var cardSt = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 10) };
+            var stStack = new StackPanel();
+            stStack.Children.Add(BindT(MakeSectionTitle(""), "sec_off_st"));
+
+            var infoGrid = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+            infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            infoGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            infoGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            _lblOffTarget = new TextBlock { Text = "MCU: -", Foreground = Hex("#E2E8F0"), FontSize = 12.5, Margin = new Thickness(0, 0, 8, 6) };
+            _lblOffFw = new TextBlock { Text = "Firmware: -", Foreground = Hex("#60A5FA"), FontSize = 12.5, Margin = new Thickness(0, 0, 0, 6) };
+            _lblOffSize = new TextBlock { Text = "Size: -", Foreground = Hex("#94A3B8"), FontSize = 12 };
+            _lblOffStatus = new TextBlock { Text = "Status: -", Foreground = Hex("#34D399"), FontSize = 12, FontWeight = FontWeights.SemiBold };
+            Grid.SetColumn(_lblOffFw, 1);
+            Grid.SetRow(_lblOffSize, 1);
+            Grid.SetRow(_lblOffStatus, 1);
+            Grid.SetColumn(_lblOffStatus, 1);
+            infoGrid.Children.Add(_lblOffTarget);
+            infoGrid.Children.Add(_lblOffFw);
+            infoGrid.Children.Add(_lblOffSize);
+            infoGrid.Children.Add(_lblOffStatus);
+            stStack.Children.Add(infoGrid);
+
+            var stBtns = new StackPanel { Orientation = Orientation.Horizontal };
+            _btnOffRefresh = BindB(new Button { Style = (Style)Resources["SecondaryBtn"] }, "btn_off_ref");
+            _btnOffTrigger = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_off_run");
+            _btnOffClear = BindB(new Button { Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_off_clr");
+            _btnOffRefresh.Click += (s, e) => RefreshOfflineInfoAsync();
+            _btnOffTrigger.Click += (s, e) => TriggerOfflineFlashAsync();
+            _btnOffClear.Click += (s, e) => ClearOfflineStorageAsync();
+            stBtns.Children.Add(_btnOffRefresh);
+            stBtns.Children.Add(_btnOffTrigger);
+            stBtns.Children.Add(_btnOffClear);
+            stStack.Children.Add(stBtns);
+            cardSt.Child = stStack;
+            g.Children.Add(cardSt);
+
+            // Card 2: Pack & Upload to C3
+            var cardUp = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 10) };
+            Grid.SetRow(cardUp, 1);
+            var upStack = new StackPanel();
+            upStack.Children.Add(BindT(MakeSectionTitle(""), "sec_off_up"));
+            var lblHint = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 10) }, "off_hint");
+            upStack.Children.Add(lblHint);
+
+            _btnOffUpload = BindB(new Button { Style = (Style)Resources["SuccessBtn"], HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(18, 8, 18, 8) }, "btn_off_up");
+            _btnOffUpload.Click += (s, e) => ExecuteOfflineUpload();
+            upStack.Children.Add(_btnOffUpload);
+            cardUp.Child = upStack;
+            g.Children.Add(cardUp);
+
+            // Log Box
+            _txtOffLog = new TextBox
+            {
+                Background = Hex("#070B14"),
+                Foreground = Hex("#CBD5E1"),
+                BorderBrush = Hex("#26334D"),
+                BorderThickness = new Thickness(1),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11.5,
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                TextWrapping = TextWrapping.Wrap,
+                Padding = new Thickness(8)
+            };
+            Grid.SetRow(_txtOffLog, 2);
+            g.Children.Add(_txtOffLog);
+
+            // Progress Bar
+            var pg = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            pg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+            _pbOffProg = new ProgressBar { Style = (Style)Resources["ModernProgress"], Minimum = 0, Maximum = 100, Value = 0 };
+            _lblOffPct = new TextBlock { Text = "0%", Foreground = Hex("#60A5FA"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_lblOffPct, 1);
+            pg.Children.Add(_pbOffProg);
+            pg.Children.Add(_lblOffPct);
+            Grid.SetRow(pg, 3);
+            g.Children.Add(pg);
+
+            return g;
+        }
+
+        private static string ParseJsonStr(string json, string key)
+        {
+            var m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"([^\"]*)\"");
+            return m.Success ? m.Groups[1].Value : "";
+        }
+
+        private static long ParseJsonLong(string json, string key)
+        {
+            var m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*(-?\\d+)");
+            long v;
+            return (m.Success && long.TryParse(m.Groups[1].Value, out v)) ? v : 0;
+        }
+
+        private void AppendOfflineLog(string line)
+        {
+            if (line.StartsWith("PROG_PROGRESS:") || line.StartsWith("PROGRESS:"))
+            {
+                int idx = line.IndexOf(':');
+                int pct;
+                if (idx >= 0 && int.TryParse(line.Substring(idx + 1).Trim(), out pct))
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        int v = Math.Max(0, Math.Min(100, pct));
+                        _pbOffProg.Value = v;
+                        _lblOffPct.Text = v + "%";
+                    }));
+                }
+                return;
+            }
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _txtOffLog.AppendText(line + "\r\n");
+                _txtOffLog.ScrollToEnd();
+            }));
+        }
+
+        private void RefreshOfflineInfoAsync()
+        {
+            string ip = _app.DeviceIp;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/info", ip));
+                    req.Method = "GET";
+                    req.Timeout = 2000;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        string json = sr.ReadToEnd();
+                        bool hasPkg = json.Contains("\"has_pkg\":true");
+                        string target = ParseJsonStr(json, "target");
+                        string fw = ParseJsonStr(json, "fw_name");
+                        string st = ParseJsonStr(json, "status");
+                        long totalSz = ParseJsonLong(json, "total_size");
+                        long partSz = ParseJsonLong(json, "part_size");
+                        long swdHz = ParseJsonLong(json, "swd_hz");
+                        long prog = ParseJsonLong(json, "progress");
+
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (hasPkg)
+                            {
+                                _lblOffTarget.Text = string.Format("MCU: {0}  (SWD {1:0.#} MHz)", target, swdHz / 1000000.0);
+                                _lblOffFw.Text = "Firmware: " + fw;
+                                _lblOffSize.Text = string.Format("Used: {0:0.1} KB / {1:0.2} MB", totalSz / 1024.0, partSz / 1048576.0);
+                            }
+                            else
+                            {
+                                _lblOffTarget.Text = "MCU: (Empty)";
+                                _lblOffFw.Text = "Firmware: None";
+                                _lblOffSize.Text = string.Format("Partition: {0:0.2} MB free", partSz / 1048576.0);
+                            }
+                            _lblOffStatus.Text = "Status: " + st;
+                            if (prog > 0 && prog <= 100)
+                            {
+                                _pbOffProg.Value = prog;
+                                _lblOffPct.Text = prog + "%";
+                            }
+                        }));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _lblOffStatus.Text = "Offline / Old FW (" + ex.Message + ")";
+                    }));
+                }
+            });
+        }
+
+        private void ExecuteOfflineUpload()
+        {
+            SaveFlashUiState();
+            string fw = _txtFwFile.Text.Trim().Trim('"');
+            if (!File.Exists(fw))
+            {
+                MessageBox.Show("Please select a valid firmware file in 'Flash & Read' first:\n" + fw, "Offline Upload", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "stm32h743xx" : _cmbTarget.Text.Trim();
+            string baseArg = "";
+            if (fw.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+            {
+                uint addr;
+                if (!TrayApp.TryParseHexOrDec(_txtBaseAddr.Text.Trim(), out addr))
+                {
+                    MessageBox.Show("Invalid .bin Base Addr in 'Flash & Read': " + _txtBaseAddr.Text, "Offline Upload", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                baseArg = string.Format(" --base-address 0x{0:X8}", addr);
+            }
+            string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
+            string pyArgs = string.Format("-u \"{0}\" upload-offline \"{1}\" --ip {2} -t {3} -f {4}{5}{6}",
+                script, fw, _app.DeviceIp, tgt, GetSelectedSwdFreq(), baseArg, GetPackArg());
+
+            _btnOffUpload.IsEnabled = false;
+            _btnOffTrigger.IsEnabled = false;
+            _btnOffClear.IsEnabled = false;
+            _pbOffProg.Value = 0;
+            _lblOffPct.Text = "0%";
+            _txtOffLog.Clear();
+            _app.RunPyocdTask(pyArgs, "OFFLINE UPLOAD", false, AppendOfflineLog, () =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _btnOffUpload.IsEnabled = true;
+                    _btnOffTrigger.IsEnabled = true;
+                    _btnOffClear.IsEnabled = true;
+                    RefreshOfflineInfoAsync();
+                }));
+            });
+        }
+
+        private void TriggerOfflineFlashAsync()
+        {
+            string ip = _app.DeviceIp;
+            _txtOffLog.Clear();
+            AppendOfflineLog("[C3-Offline] Triggering standalone offline flash on " + ip + "...");
+            _btnOffTrigger.IsEnabled = false;
+            _btnOffUpload.IsEnabled = false;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/flash", ip));
+                    req.Method = "POST";
+                    req.ContentLength = 0;
+                    req.Timeout = 3000;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        string res = sr.ReadToEnd();
+                        if (!res.Contains("\"ok\":true"))
+                        {
+                            AppendOfflineLog("[ERROR] Failed to start offline flash (empty storage or busy).");
+                            return;
+                        }
+                    }
+                    // Poll progress until finished
+                    for (int i = 0; i < 180; i++)
+                    {
+                        System.Threading.Thread.Sleep(500);
+                        var q = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/info", ip));
+                        q.Method = "GET";
+                        q.Timeout = 2000;
+                        using (var r2 = (HttpWebResponse)q.GetResponse())
+                        using (var sr2 = new StreamReader(r2.GetResponseStream(), Encoding.UTF8))
+                        {
+                            string j = sr2.ReadToEnd();
+                            bool busy = j.Contains("\"busy\":true");
+                            long prog = ParseJsonLong(j, "progress");
+                            long lastOk = ParseJsonLong(j, "last_ok");
+                            string st = ParseJsonStr(j, "status");
+                            AppendOfflineLog("PROG_PROGRESS:" + prog);
+                            Dispatcher.BeginInvoke(new Action(() => _lblOffStatus.Text = "Status: " + st));
+                            if (!busy)
+                            {
+                                AppendOfflineLog((lastOk == 1 ? "=== OFFLINE FLASH SUCCESS: " : "=== OFFLINE FLASH FAILED: ") + st + " ===");
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppendOfflineLog("[ERROR] " + ex.Message);
+                }
+                finally
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        _btnOffTrigger.IsEnabled = true;
+                        _btnOffUpload.IsEnabled = true;
+                        RefreshOfflineInfoAsync();
+                    }));
+                }
+            });
+        }
+
+        private void ClearOfflineStorageAsync()
+        {
+            string ip = _app.DeviceIp;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/erase", ip));
+                    req.Method = "POST";
+                    req.ContentLength = 0;
+                    req.Timeout = 3000;
+                    using (var resp = req.GetResponse()) { }
+                    AppendOfflineLog("[C3-Offline] Cleared onboard offline storage.");
+                    RefreshOfflineInfoAsync();
+                }
+                catch (Exception ex)
+                {
+                    AppendOfflineLog("[ERROR] Clear failed: " + ex.Message);
+                }
+            });
         }
 
         // ==================== PAGE 2: GPIO PINS ====================

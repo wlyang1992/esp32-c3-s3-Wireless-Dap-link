@@ -1,6 +1,7 @@
 #include "wifi_manager.h"
 #include "wifi_config.h"
 #include "led_status.h"
+#include "offline_flash.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -61,7 +62,7 @@ void wifi_manager_force_ap(void)
     start_fallback_ap();
 }
 
-// 监听板载 BOOT 按键 (GPIO9)：长按 3 秒强制开启配网热点
+// 监听板载 BOOT 按键 (GPIO9)：短按启动脱机烧录，长按 3 秒强制开启配网热点
 static void boot_button_task(void *arg)
 {
     gpio_config_t btn_cfg = {
@@ -76,21 +77,24 @@ static void boot_button_task(void *arg)
     int hold_ms = 0;
     while (1) {
         if (gpio_get_level(PIN_BOOT_BUTTON) == 0) {
-            hold_ms += 100;
+            hold_ms += 50;
             if (hold_ms >= 3000) {
                 ESP_LOGW(TAG, "检测到长按 BOOT 键 3 秒，手动启动配网热点!");
                 wifi_manager_force_ap();
                 led_status_set(LED_STATE_CONNECTING);
-                // 等待松手
                 while (gpio_get_level(PIN_BOOT_BUTTON) == 0) {
-                    vTaskDelay(pdMS_TO_TICKS(100));
+                    vTaskDelay(pdMS_TO_TICKS(50));
                 }
                 hold_ms = 0;
             }
         } else {
+            if (hold_ms >= 100 && hold_ms < 1500) {
+                ESP_LOGI(TAG, "检测到短按 BOOT 键，触发脱机一键烧录!");
+                offline_flash_start_async();
+            }
             hold_ms = 0;
         }
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
 

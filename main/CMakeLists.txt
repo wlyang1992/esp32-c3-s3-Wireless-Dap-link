@@ -9,6 +9,7 @@ idf_component_register(
         "cmsis_dap.c"
         "el_vendor.c"
         "elaphure_server.c"
+        "offline_flash.c"
         "web_console.c"
     INCLUDE_DIRS
         "."

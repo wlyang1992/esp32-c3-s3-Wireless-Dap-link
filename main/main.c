@@ -11,6 +11,7 @@
 #include "uart_bridge.h"
 #include "swd_driver.h"
 #include "elaphure_server.h"
+#include "offline_flash.h"
 #include "web_console.h"
 
 static const char *TAG = "main";
@@ -40,8 +41,11 @@ void app_main(void)
     // 2. 启动板载状态灯 (GPIO8)
     led_status_init();
 
-    // 3. 初始化硬件 SPI2 SWD 驱动（默认 1MHz，Keil 连接后可动态调速至最高 10MHz）
+    // 3. 初始化硬件 SPI2 SWD 驱动（默认 1MHz，Keil 连接后可动态调速至最高 20MHz）
     ESP_ERROR_CHECK(swd_init(1000000));
+
+    // 3.5 初始化离线脱机烧录存储分区（2.75 MB）
+    offline_flash_init();
 
     // 4. 启动低延迟 Wi-Fi 连接
     ESP_ERROR_CHECK(wifi_manager_init());
