@@ -589,7 +589,29 @@ namespace C3DAPLinkTray
                     }
                     continue;
                 }
-                if (c == '\r') continue; // Normalize CRLF -> LF
+                if (c == '\r')
+                {
+                    // BusyBox ash at 80-column boundary emits " \r" (xenl wrap trick);
+                    // strip the synthetic wrap space so long commands don't show a phantom space.
+                    bool nextIsLf = (i + 1 < s.Length && s[i + 1] == '\n');
+                    if (!nextIsLf)
+                    {
+                        if (sb.Length > 0 && sb[sb.Length - 1] == ' ')
+                        {
+                            sb.Length--;
+                        }
+                        else if (sb.Length == 0 && _txtTerm.Text.Length > 0 && _txtTerm.Text[_txtTerm.Text.Length - 1] == ' ')
+                        {
+                            int len = _txtTerm.Text.Length;
+                            _txtTerm.IsReadOnly = false;
+                            _txtTerm.Select(len - 1, 1);
+                            _txtTerm.SelectedText = "";
+                            _txtTerm.IsReadOnly = true;
+                            _txtTerm.CaretIndex = _txtTerm.Text.Length;
+                        }
+                    }
+                    continue;
+                }
                 sb.Append(c);
             }
             return sb.ToString();
