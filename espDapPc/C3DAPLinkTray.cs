@@ -1015,6 +1015,44 @@ namespace C3DAPLinkTray
             }
         }
 
+        internal bool GetWifiFromUsb(string uid, out string ssid, out bool connected)
+        {
+            ssid = "";
+            connected = false;
+            try
+            {
+                string args = string.IsNullOrWhiteSpace(uid) ? "wifi-get" : ("wifi-get --uid " + uid);
+                string json = string.Join("", RunPyocdHelper(args));
+                if (!json.Contains("\"ok\":true")) return false;
+                ssid = ParseJsonStr(json, "ssid", "");
+                connected = json.Contains("\"connected\":true");
+                return true;
+            }
+            catch { return false; }
+        }
+
+        internal bool SetWifiOverUsb(string uid, string ssid, string password, out string errMsg)
+        {
+            errMsg = null;
+            try
+            {
+                string escSsid = (ssid ?? "").Replace("\"", "\\\"");
+                string escPass = (password ?? "").Replace("\"", "\\\"");
+                string uidArg = string.IsNullOrWhiteSpace(uid) ? "" : ("--uid " + uid + " ");
+                string args = string.Format("wifi-set {0}--ssid \"{1}\" --password \"{2}\"", uidArg, escSsid, escPass);
+                string json = string.Join("", RunPyocdHelper(args));
+                if (json.Contains("\"ok\":true")) return true;
+                string e = ParseJsonStr(json, "err", "");
+                errMsg = string.IsNullOrEmpty(e) ? "USB Wi-Fi config failed (please flash latest S3 firmware)" : e;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                errMsg = ex.Message;
+                return false;
+            }
+        }
+
         internal void InstallKeilDriverTo(string keilDir)
         {
             string driverDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "driver");

@@ -902,7 +902,13 @@ namespace C3DAPLinkTray
             var btnReset = BindB(new Button { Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_reset");
             btnReset.Click += (s, e) => _app.ResetTarget();
             _btnWebConsole = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_web");
-            _btnWebConsole.Click += (s, e) => _app.OpenWebConsole();
+            _btnWebConsole.Click += (s, e) =>
+            {
+                if (_app.ActiveTransport == "usb" && _app.UsbDevices.Count > 0)
+                    ShowUsbWifiConfigDialog(_app.ActiveUsbSerial);
+                else
+                    _app.OpenWebConsole();
+            };
             devRow.Children.Add(_cmbDevices);
             devRow.Children.Add(btnDelDev);
             devRow.Children.Add(btnReset);
@@ -2132,7 +2138,8 @@ namespace C3DAPLinkTray
                         : string.Format("CMSIS-DAP v2 + 虚拟串口 {0} (Keil / pyOCD 直连)", u.ComPort);
                     _activeConnList.Children.Add(MakeActiveConnRow("🔌 USB", "#4F46E5", title, detail, isActive,
                         () => _app.SetActiveTransport("usb", snCopy),
-                        () => { _app.SetActiveTransport("usb", snCopy); ShowPage(1); }));
+                        () => { _app.SetActiveTransport("usb", snCopy); ShowPage(1); },
+                        () => ShowUsbWifiConfigDialog(snCopy)));
                 }
 
                 // Render online Wi-Fi device
@@ -2147,12 +2154,13 @@ namespace C3DAPLinkTray
                         _app.DeviceIp, _app.DeviceUartCount, _app.WorkMode == "pyocd" ? "pyOCD 模式" : "Keil 模式");
                     _activeConnList.Children.Add(MakeActiveConnRow("📶 Wi-Fi", "#059669", title, detail, isActive,
                         () => _app.SetActiveTransport("wifi", ""),
-                        () => { _app.SetActiveTransport("wifi", ""); ShowPage(1); }));
+                        () => { _app.SetActiveTransport("wifi", ""); ShowPage(1); },
+                        null));
                 }
             }));
         }
 
-        private Border MakeActiveConnRow(string tag, string tagColor, string title, string detail, bool isActive, Action onSelect, Action onFlash)
+        private Border MakeActiveConnRow(string tag, string tagColor, string title, string detail, bool isActive, Action onSelect, Action onFlash, Action onUsbWifi)
         {
             var rowBorder = new Border
             {
@@ -2201,20 +2209,164 @@ namespace C3DAPLinkTray
             Grid.SetColumn(txtStack, 1);
             g.Children.Add(txtStack);
 
+            var btnBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (onUsbWifi != null)
+            {
+                var btnWifi = new Button
+                {
+                    Content = (I18n.CurrentLang == "zh") ? "📶 USB配网" : "Wi-Fi Setup",
+                    Style = (Style)Resources["SecondaryBtn"],
+                    Padding = new Thickness(9, 4, 9, 4),
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                btnWifi.Click += (s, e) => { e.Handled = true; onUsbWifi(); };
+                btnBox.Children.Add(btnWifi);
+            }
             var btnGo = new Button
             {
                 Content = (I18n.CurrentLang == "zh") ? "去烧录 →" : "Flash →",
                 Style = (Style)Resources[isActive ? "PrimaryBtn" : "SecondaryBtn"],
                 Padding = new Thickness(10, 4, 10, 4),
-                FontSize = 11.5,
-                VerticalAlignment = VerticalAlignment.Center
+                FontSize = 11.5
             };
             btnGo.Click += (s, e) => { e.Handled = true; onFlash(); };
-            Grid.SetColumn(btnGo, 2);
-            g.Children.Add(btnGo);
+            btnBox.Children.Add(btnGo);
+            Grid.SetColumn(btnBox, 2);
+            g.Children.Add(btnBox);
 
             rowBorder.Child = g;
             return rowBorder;
+        }
+
+        private void ShowUsbWifiConfigDialog(string uid)
+        {
+            bool isZh = (I18n.CurrentLang == "zh");
+            var dlg = new Window
+            {
+                Title = isZh ? "ESP32-S3 USB 一键配网" : "ESP32-S3 USB Wi-Fi Setup",
+                Width = 400,
+                Height = 265,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.NoResize,
+                Background = Hex("#0F172A"),
+                Foreground = Hex("#F8FAFC"),
+                FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI")
+            };
+            dlg.Resources.MergedDictionaries.Add(Resources.MergedDictionaries[0]);
+
+            var sp = new StackPanel { Margin = new Thickness(18) };
+            var lblInfo = new TextBlock
+            {
+                Text = isZh
+                    ? string.Format("通过 USB 直接配置 ESP32-S3 ({0}) 的 2.4GHz Wi-Fi：", string.IsNullOrEmpty(uid) ? "USB" : uid)
+                    : string.Format("Configure 2.4GHz Wi-Fi on ESP32-S3 ({0}) via USB:", string.IsNullOrEmpty(uid) ? "USB" : uid),
+                Foreground = Hex("#94A3B8"),
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            sp.Children.Add(lblInfo);
+
+            var r1 = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+            r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            r1.Children.Add(new TextBlock { Text = "Wi-Fi SSID:", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center });
+            var txtSsid = new TextBox { Style = (Style)Resources["DarkTextBox"] };
+            Grid.SetColumn(txtSsid, 1);
+            r1.Children.Add(txtSsid);
+            sp.Children.Add(r1);
+
+            var r2 = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            r2.Children.Add(new TextBlock { Text = isZh ? "Wi-Fi 密码:" : "Password:", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center });
+            var txtPass = new TextBox { Style = (Style)Resources["DarkTextBox"] };
+            Grid.SetColumn(txtPass, 1);
+            r2.Children.Add(txtPass);
+            sp.Children.Add(r2);
+
+            var lblSt = new TextBlock
+            {
+                Text = isZh ? "正在读取 S3 当前 Wi-Fi 配置..." : "Reading current Wi-Fi config from S3...",
+                Foreground = Hex("#60A5FA"),
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            sp.Children.Add(lblSt);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var btnCancel = new Button { Content = isZh ? "取消" : "Cancel", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(0, 0, 8, 0) };
+            btnCancel.Click += (s, e) => dlg.Close();
+            var btnSave = new Button { Content = isZh ? "保存并重启连网" : "Save & Reboot S3", Style = (Style)Resources["PrimaryBtn"] };
+            btnSave.Click += (s, e) =>
+            {
+                string ssid = txtSsid.Text.Trim();
+                string pass = txtPass.Text;
+                if (string.IsNullOrWhiteSpace(ssid))
+                {
+                    lblSt.Foreground = Hex("#F87171");
+                    lblSt.Text = isZh ? "请输入 2.4GHz Wi-Fi 名称 (SSID)！" : "Please enter Wi-Fi SSID!";
+                    return;
+                }
+                btnSave.IsEnabled = false;
+                lblSt.Foreground = Hex("#FBBF24");
+                lblSt.Text = isZh ? "正在通过 USB 写入 NVS..." : "Saving credentials over USB...";
+                Task.Run(() =>
+                {
+                    string err;
+                    bool ok = _app.SetWifiOverUsb(uid, ssid, pass, out err);
+                    dlg.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (ok)
+                        {
+                            lblSt.Foreground = Hex("#34D399");
+                            lblSt.Text = isZh
+                                ? "✓ 配网已保存！S3 正在重启连接 [" + ssid + "]，稍后点“扫描局域网”即可发现。"
+                                : "✓ Saved! S3 is rebooting to join [" + ssid + "]. Scan LAN in a few seconds.";
+                            Task.Delay(1800).ContinueWith(_ => dlg.Dispatcher.BeginInvoke(new Action(() => dlg.Close())));
+                        }
+                        else
+                        {
+                            btnSave.IsEnabled = true;
+                            lblSt.Foreground = Hex("#F87171");
+                            lblSt.Text = "✕ " + err;
+                        }
+                    }));
+                });
+            };
+            btnRow.Children.Add(btnCancel);
+            btnRow.Children.Add(btnSave);
+            sp.Children.Add(btnRow);
+            dlg.Content = sp;
+
+            // Pre-fill current SSID asynchronously
+            Task.Run(() =>
+            {
+                string curSsid;
+                bool conn;
+                bool ok = _app.GetWifiFromUsb(uid, out curSsid, out conn);
+                dlg.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (ok)
+                    {
+                        if (!string.IsNullOrEmpty(curSsid) && string.IsNullOrEmpty(txtSsid.Text))
+                            txtSsid.Text = curSsid;
+                        lblSt.Foreground = conn ? Hex("#34D399") : Hex("#94A3B8");
+                        lblSt.Text = isZh
+                            ? (conn ? ("当前已连接 Wi-Fi: " + curSsid) : (string.IsNullOrEmpty(curSsid) ? "当前尚未配置 Wi-Fi（仅支持 2.4GHz）" : ("当前已保存: " + curSsid + "（未连上）")))
+                            : (conn ? ("Connected to: " + curSsid) : "Not connected to Wi-Fi yet (2.4GHz only)");
+                    }
+                    else
+                    {
+                        lblSt.Foreground = Hex("#94A3B8");
+                        lblSt.Text = isZh ? "请输入 2.4GHz Wi-Fi 名称与密码（需刷最新 S3 固件）" : "Enter 2.4GHz Wi-Fi SSID & password";
+                    }
+                }));
+            });
+
+            dlg.ShowDialog();
         }
 
         public void UpdateChipCapabilities(string chip, int uartCount)
@@ -2273,11 +2425,17 @@ namespace C3DAPLinkTray
         private void UpdateWifiEditRowVisibility()
         {
             bool isUsb = (_app.ActiveTransport == "usb" && _app.UsbDevices.Count > 0);
-            if (_btnWebConsole != null) _btnWebConsole.IsEnabled = !isUsb;
+            if (_btnWebConsole != null)
+            {
+                _btnWebConsole.IsEnabled = true;
+                _btnWebConsole.Content = isUsb
+                    ? (I18n.CurrentLang == "zh" ? "📶 USB 配网" : "USB Wi-Fi")
+                    : UT("btn_web");
+            }
             if (_lblConnFeedback != null && isUsb)
             {
                 _lblConnFeedback.Foreground = Hex("#A5B4FC");
-                _lblConnFeedback.Text = string.Format("✓ 当前使用 USB 通道 ({0}) — 硬件复位 (nRESET) / 烧录 / 离线上传 / 管脚修改均直走 USB",
+                _lblConnFeedback.Text = string.Format("✓ 当前使用 USB 通道 ({0}) — 硬件复位 (nRESET) / USB配网 / 烧录 / 离线上传 / 管脚修改均直走 USB",
                     string.IsNullOrEmpty(_app.UsbComPort) ? _app.ActiveUsbSerial : _app.UsbComPort);
             }
         }

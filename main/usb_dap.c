@@ -18,6 +18,7 @@
 #include "uart_bridge.h"
 #include "pin_config.h"
 #include "offline_flash.h"
+#include "wifi_manager.h"
 
 static const char *TAG = "usb_dap";
 
@@ -290,6 +291,7 @@ static void usb_dap_task(void *arg)
     static uint8_t resp_buf[DAP_PACKET_SIZE];
     static char info_json[384];
     static int info_len = 0;
+    static char pending_ssid[33] = {0};
 
     while (1) {
         if (tud_vendor_available() == 0) {
@@ -382,6 +384,44 @@ static void usb_dap_task(void *arg)
             // Vendor 0x90: 清空离线固件缓存
             resp_buf[0] = 0x90;
             resp_buf[1] = offline_flash_clear() ? 0x00 : 0xFF;
+            resp_len = 2;
+        } else if (req_buf[0] == 0x91) {
+            // Vendor 0x91: 读取当前 Wi-Fi 连接状态与 SSID
+            char cur_ssid[33] = {0};
+            wifi_manager_get_ssid(cur_ssid, sizeof(cur_ssid));
+            uint8_t slen = (uint8_t)strlen(cur_ssid);
+            if (slen > 32) slen = 32;
+            resp_buf[0] = 0x91;
+            resp_buf[1] = 0x00;
+            resp_buf[2] = wifi_manager_is_connected() ? 1 : 0;
+            resp_buf[3] = slen;
+            if (slen > 0) memcpy(resp_buf + 4, cur_ssid, slen);
+            resp_len = 4 + slen;
+        } else if (req_buf[0] == 0x92 && n >= 2) {
+            // Vendor 0x92: 设置待保存的 Wi-Fi SSID (最多 32 字节)
+            uint8_t slen = req_buf[1];
+            if (slen > 32) slen = 32;
+            if (n < (uint32_t)(2 + slen)) slen = (uint8_t)(n - 2);
+            memcpy(pending_ssid, req_buf + 2, slen);
+            pending_ssid[slen] = '\0';
+            resp_buf[0] = 0x92;
+            resp_buf[1] = (slen > 0) ? 0x00 : 0xFF;
+            resp_len = 2;
+        } else if (req_buf[0] == 0x93 && n >= 2) {
+            // Vendor 0x93: 设置 Wi-Fi 密码并写入 NVS，延时重启连网
+            uint8_t plen = req_buf[1];
+            if (plen > 61) plen = 61;
+            if (n < (uint32_t)(2 + plen)) plen = (uint8_t)(n - 2);
+            char pass[65] = {0};
+            if (plen > 0) memcpy(pass, req_buf + 2, plen);
+            pass[plen] = '\0';
+            resp_buf[0] = 0x93;
+            if (pending_ssid[0] != '\0' && wifi_manager_save_credentials(pending_ssid, pass) == ESP_OK) {
+                resp_buf[1] = 0x00;
+                trigger_reboot = true;
+            } else {
+                resp_buf[1] = 0xFF;
+            }
             resp_len = 2;
         } else {
             resp_len = dap_execute_command(req_buf, resp_buf);

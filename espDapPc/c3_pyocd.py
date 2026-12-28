@@ -819,6 +819,14 @@ def main():
     p_rst = sub.add_parser("reset", help="Pulse target hardware nRESET (50ms) over native USB CMSIS-DAP")
     p_rst.add_argument("--uid", default="", help="Optional USB serial number")
 
+    p_wg = sub.add_parser("wifi-get", help="Read current Wi-Fi SSID & status from ESP32-S3 over USB")
+    p_wg.add_argument("--uid", default="", help="Optional USB serial number")
+
+    p_ws = sub.add_parser("wifi-set", help="Configure Wi-Fi SSID & password on ESP32-S3 over USB and reboot")
+    p_ws.add_argument("--uid", default="", help="Optional USB serial number")
+    p_ws.add_argument("--ssid", required=True, help="2.4GHz Wi-Fi SSID")
+    p_ws.add_argument("--password", default="", help="Wi-Fi password (empty for open network)")
+
     args = parser.parse_args()
 
     def open_usb_vendor_iface(uid_str):
@@ -844,7 +852,7 @@ def main():
         iface.open()
         return iface
 
-    if args.cmd in ("pins-get", "pins-set", "offline-info", "offline-flash", "offline-erase", "reset"):
+    if args.cmd in ("pins-get", "pins-set", "offline-info", "offline-flash", "offline-erase", "reset", "wifi-get", "wifi-set"):
         iface = open_usb_vendor_iface(getattr(args, "uid", ""))
         if iface is None:
             print('{"ok":false,"err":"No USB CMSIS-DAP probe found"}', flush=True)
@@ -913,6 +921,34 @@ def main():
                 time.sleep(0.05)
                 iface.write([0x10, 0x80, 0x80, 0, 0, 0, 0])
                 iface.read()
+                print('{"ok":true}', flush=True)
+            elif args.cmd == "wifi-get":
+                iface.write([0x91])
+                resp = iface.read()
+                if not resp or len(resp) < 4 or resp[0] != 0x91 or resp[1] != 0x00:
+                    print('{"ok":false,"err":"USB 0x91 rejected (update S3 firmware)"}', flush=True)
+                    sys.exit(2)
+                conn = (resp[2] != 0)
+                slen = resp[3]
+                ssid = bytes(resp[4:4 + slen]).decode("utf-8", errors="ignore")
+                esc_ssid = ssid.replace("\\", "\\\\").replace('"', '\\"')
+                print(f'{{"ok":true,"connected":{"true" if conn else "false"},"ssid":"{esc_ssid}"}}', flush=True)
+            elif args.cmd == "wifi-set":
+                s_bytes = args.ssid.encode("utf-8")[:32]
+                p_bytes = (args.password or "").encode("utf-8")[:61]
+                if not s_bytes:
+                    print('{"ok":false,"err":"SSID cannot be empty"}', flush=True)
+                    sys.exit(1)
+                iface.write([0x92, len(s_bytes)] + list(s_bytes))
+                r1 = iface.read()
+                if not r1 or len(r1) < 2 or r1[0] != 0x92 or r1[1] != 0x00:
+                    print('{"ok":false,"err":"USB 0x92 rejected (update S3 firmware)"}', flush=True)
+                    sys.exit(2)
+                iface.write([0x93, len(p_bytes)] + list(p_bytes))
+                r2 = iface.read()
+                if not r2 or len(r2) < 2 or r2[0] != 0x93 or r2[1] != 0x00:
+                    print('{"ok":false,"err":"USB 0x93 rejected (save failed)"}', flush=True)
+                    sys.exit(2)
                 print('{"ok":true}', flush=True)
         finally:
             try:
