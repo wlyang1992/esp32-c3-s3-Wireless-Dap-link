@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Ports;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -27,6 +28,7 @@ namespace C3DAPLinkTray
         private Button _btnPopout;
         private CheckBox _chkLinuxMode;
         private CheckBox _chkHex;
+        private CheckBox _chkGbk;
         private CheckBox _chkTimestamp;
         private CheckBox _chkAutoScroll;
         private TextBox _txtTerm;
@@ -36,6 +38,8 @@ namespace C3DAPLinkTray
 
         private TcpClient _tcp;
         private NetworkStream _tcpStream;
+        private string _activeTcpHost = "";
+        private int _activeTcpPort = 0;
         private SerialPort _com;
         private volatile bool _connected = false;
         private Thread _rxThread;
@@ -127,6 +131,24 @@ namespace C3DAPLinkTray
             int[] bauds = { 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000, 1500000, 2000000, 2500000 };
             foreach (int b in bauds) _cmbBaud.Items.Add(b.ToString());
             _cmbBaud.Text = "115200";
+            _cmbBaud.SelectionChanged += (s, e) =>
+            {
+                if (_connected && _cmbBaud.SelectedItem != null)
+                {
+                    int nb;
+                    if (int.TryParse(_cmbBaud.SelectedItem.ToString(), out nb) && nb >= 1200)
+                        ApplyLiveBaudrate(nb);
+                }
+            };
+            _cmbBaud.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter && _connected)
+                {
+                    int nb;
+                    if (int.TryParse((_cmbBaud.Text ?? "").Trim(), out nb) && nb >= 1200)
+                        ApplyLiveBaudrate(nb);
+                }
+            };
             Grid.SetColumn(_cmbBaud, 1);
             leftInputs.Children.Add(_cmbEndpoint);
             leftInputs.Children.Add(_cmbBaud);
@@ -157,6 +179,7 @@ namespace C3DAPLinkTray
                 ToolTip = isZh ? "开启后点击下方终端区即可像 Xshell 一样直接操作 Linux 命令行（自动过滤 ANSI 颜色码）" : "Type directly into terminal for Linux shell (Tab, Arrows, Ctrl+C, ANSI filter)"
             };
             _chkHex = new CheckBox { Content = "HEX", Foreground = Hex("#CBD5E1"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            _chkGbk = new CheckBox { Content = "GBK", Foreground = Hex("#CBD5E1"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), ToolTip = isZh ? "勾选按 GBK 解码（Keil/STM32 中文日志），不勾选按 UTF-8" : "Decode text as GBK instead of UTF-8" };
             _chkTimestamp = new CheckBox { Content = isZh ? "时间戳" : "Time", Foreground = Hex("#CBD5E1"), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
             _chkAutoScroll = new CheckBox { Content = isZh ? "滚屏" : "Scroll", Foreground = Hex("#CBD5E1"), FontSize = 11.5, IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
 
@@ -171,6 +194,7 @@ namespace C3DAPLinkTray
 
             tools.Children.Add(_chkLinuxMode);
             tools.Children.Add(_chkHex);
+            tools.Children.Add(_chkGbk);
             tools.Children.Add(_chkTimestamp);
             tools.Children.Add(_chkAutoScroll);
             tools.Children.Add(btnCtrlC);
@@ -319,6 +343,9 @@ namespace C3DAPLinkTray
                         host = target.Substring(0, colon);
                         int.TryParse(target.Substring(colon + 1), out port);
                     }
+                    // Sync remote ESP32-C3/S3 hardware UART baudrate before opening TCP stream
+                    SyncRemoteWifiBaudrate(host, port, baud);
+
                     _tcp = new TcpClient();
                     var ar = _tcp.BeginConnect(host, port, null, null);
                     if (!ar.AsyncWaitHandle.WaitOne(2500))
@@ -331,6 +358,8 @@ namespace C3DAPLinkTray
                     _tcp.NoDelay = true;
                     _tcpStream = _tcp.GetStream();
                     _tcpStream.ReadTimeout = 200;
+                    _activeTcpHost = host;
+                    _activeTcpPort = port;
                     _connected = true;
                     SessionTitle = host + ":" + port;
                 }
@@ -362,7 +391,62 @@ namespace C3DAPLinkTray
             _tcpStream = null;
             _tcp = null;
             _com = null;
+            _activeTcpHost = "";
+            _activeTcpPort = 0;
             Dispatcher.BeginInvoke(new Action(UpdateConnButtonUi));
+        }
+
+        private static int PortToUartChannel(int port)
+        {
+            if (port == 8080) return 1;
+            if (port == 8081) return 2;
+            if (port == 8082) return 3;
+            return 0;
+        }
+
+        private bool SyncRemoteWifiBaudrate(string host, int port, int baud)
+        {
+            int ch = PortToUartChannel(port);
+            if (ch <= 0 || string.IsNullOrWhiteSpace(host)) return false;
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/baud?ch={1}&value={2}", host, ch, baud));
+                req.Method = "GET";
+                req.Timeout = 1200;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    return resp.StatusCode == HttpStatusCode.OK;
+                }
+            }
+            catch { return false; }
+        }
+
+        private void ApplyLiveBaudrate(int baud)
+        {
+            try
+            {
+                if (_com != null && _com.IsOpen)
+                {
+                    _com.BaudRate = baud;
+                    AppendSystemLine(string.Format("[Baudrate -> {0} bps]", baud));
+                }
+                else if (_tcp != null && !string.IsNullOrEmpty(_activeTcpHost))
+                {
+                    string h = _activeTcpHost;
+                    int p = _activeTcpPort;
+                    Task.Run(() =>
+                    {
+                        bool ok = SyncRemoteWifiBaudrate(h, p, baud);
+                        AppendSystemLine(ok
+                            ? string.Format("[Remote UART{0} Baudrate -> {1} bps]", PortToUartChannel(p), baud)
+                            : string.Format("[WARN] Failed to sync remote baudrate ({0} bps)", baud));
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendSystemLine("[Baudrate Error] " + ex.Message);
+            }
         }
 
         private void UpdateConnButtonUi()
@@ -371,7 +455,7 @@ namespace C3DAPLinkTray
             _btnConn.Content = _connected ? (isZh ? "断开" : "Disconnect") : (isZh ? "连接" : "Connect");
             _btnConn.Style = (Style)Resources[_connected ? "DangerBtn" : "SuccessBtn"];
             _cmbEndpoint.IsEnabled = !_connected;
-            _cmbBaud.IsEnabled = !_connected;
+            _cmbBaud.IsEnabled = true;
             UpdateStats();
         }
 
@@ -444,7 +528,8 @@ namespace C3DAPLinkTray
             }
             else
             {
-                string raw = Encoding.UTF8.GetString(data);
+                Encoding enc = (_chkGbk != null && _chkGbk.IsChecked == true) ? Encoding.GetEncoding("GBK") : Encoding.UTF8;
+                string raw = enc.GetString(data);
                 string clean = (_chkLinuxMode.IsChecked == true) ? FilterAnsiAndControl(raw) : raw.Replace("\0", "");
                 if (_chkTimestamp.IsChecked == true && clean.Contains("\n"))
                 {
