@@ -1570,6 +1570,11 @@ namespace C3DAPLinkTray
 
         private void RefreshOfflineInfoAsync()
         {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(RefreshOfflineInfoAsync));
+                return;
+            }
             var tgt = GetSelectedOfflineTarget();
             bool isUsb = tgt.Item1;
             string idOrIp = tgt.Item2;
