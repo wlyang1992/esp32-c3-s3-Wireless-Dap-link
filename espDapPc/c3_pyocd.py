@@ -1250,17 +1250,12 @@ def main():
                     print("[ERROR] ESP32-S3 rejected USB offline upload (update S3 firmware or device busy).", file=sys.stderr)
                     sys.exit(1)
 
-                ep_out = getattr(iface, "ep_out", None) or getattr(iface, "_ep_out", None)
                 sent = 0
                 last_pct = -1
                 CHUNK = 4096
                 while sent < len(pkg):
                     part = pkg[sent:sent + CHUNK]
-                    if ep_out is not None:
-                        ep_out.write(part, timeout=5000)
-                    else:
-                        for j in range(0, len(part), 64):
-                            iface.write(part[j:j + 64])
+                    iface.write(part)
                     sent += len(part)
                     ack = iface.read()
                     if not ack or len(ack) < 2 or ack[0] != 0x8E:
