@@ -754,13 +754,26 @@ static void offline_flash_task(void *arg)
         ESP_LOGI(TAG, "RDP Level 1 enabled on %s!", hdr.target_name);
     }
 
-    if (hdr.flags & 1U) {
-        of_write_u32(DHCSR_ADDR, DBGKEY);          // Clear C_DEBUGEN / C_HALT
-        of_write_u32(AIRCR_ADDR, 0x05FA0004U);     // SYSRESETREQ
-        swd_set_nreset(true);
-        vTaskDelay(pdMS_TO_TICKS(30));
-        swd_set_nreset(false);
+    // 离线烧录完成后强制干净退出调试并触发软+硬复位，确保目标程序立即运行
+    // 1. 关闭 VC_CORERESET 与 C_DEBUGEN/C_HALT，防止复位后停在向量表
+    of_write_u32(DEMCR_ADDR, 0x00000000U);
+    of_write_u32(DHCSR_ADDR, DBGKEY);
+    // 2. 触发内核软复位 SYSRESETREQ（兼容未接 nRESET 线的 2 线 SWD）
+    of_write_u32(AIRCR_ADDR, 0x05FA0004U);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    // 3. 关闭 DP 调试域电源 (CSYSPWRUPREQ=0, CDBGPWRUPREQ=0) 并发送空闲时钟，彻底断开调试态
+    //    （对 STM32H7/F4/F1 开启 RDP Level 1 后的正常启动至关重要！）
+    {
+        uint32_t dp_off = 0x00000000U;
+        of_swd_xfer(REQ_DP_CTRL_W, &dp_off);
+        uint8_t idle_zero[2] = { 0x00, 0x00 };
+        swd_write_bits(idle_zero, 16);
     }
+    // 4. 触发硬件 nRESET 复位脉冲 (60ms 低电平 -> 释放高阻)
+    swd_set_nreset(true);
+    vTaskDelay(pdMS_TO_TICKS(60));
+    swd_set_nreset(false);
+    ESP_LOGI(TAG, "Target cleanly detached & reset (SYSRESETREQ + DP power-down + nRESET 60ms)");
 
     ok = true;
     s_progress = 100;
