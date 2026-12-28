@@ -551,6 +551,22 @@ namespace C3DAPLinkTray
         }
     }
 
+    internal class UsbDeviceInfo
+    {
+        public string Serial;
+        public string ComPort;
+        public string DisplayLabel
+        {
+            get
+            {
+                string sn = string.IsNullOrEmpty(Serial) ? "ESP32-S3" : Serial;
+                return string.IsNullOrEmpty(ComPort)
+                    ? string.Format("ESP32-S3 USB ({0})", sn)
+                    : string.Format("ESP32-S3 USB ({0} | {1})", sn, ComPort);
+            }
+        }
+    }
+
     public class TrayApp : ApplicationContext
     {
         [DllImport("user32.dll", SetLastError = true)]
@@ -574,6 +590,9 @@ namespace C3DAPLinkTray
         [DllImport("setupapi.dll", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern bool SetupDiGetDeviceRegistryProperty(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, uint Property, out uint PropertyRegDataType, byte[] PropertyBuffer, uint PropertyBufferSize, out uint RequiredSize);
 
+        [DllImport("setupapi.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern bool SetupDiGetDeviceInstanceId(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, StringBuilder DeviceInstanceId, int DeviceInstanceIdSize, out int RequiredSize);
+
         [DllImport("setupapi.dll", SetLastError = true)]
         private static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
 
@@ -582,17 +601,19 @@ namespace C3DAPLinkTray
         private const uint SPDRP_HARDWAREID = 0x01;
         private const uint SPDRP_FRIENDLYNAME = 0x0C;
 
-        private static void DetectUsbS3Device(out bool dapPresent, out string comPort)
+        private static List<UsbDeviceInfo> DetectUsbS3Devices()
         {
-            dapPresent = false;
-            comPort = "";
+            var result = new List<UsbDeviceInfo>();
+            var serials = new List<string>();
+            var comPorts = new List<string>();
             IntPtr hDevInfo = IntPtr.Zero;
             try
             {
                 hDevInfo = SetupDiGetClassDevs(IntPtr.Zero, "USB", IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
-                if (hDevInfo == IntPtr.Zero || hDevInfo == new IntPtr(-1)) return;
+                if (hDevInfo == IntPtr.Zero || hDevInfo == new IntPtr(-1)) return result;
 
                 byte[] buf = new byte[1024];
+                var idSb = new StringBuilder(512);
                 var devData = new SP_DEVINFO_DATA();
                 devData.cbSize = (uint)Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
 
@@ -605,14 +626,39 @@ namespace C3DAPLinkTray
                     if (!hwId.Contains("VID_0D28&PID_0204"))
                         continue;
 
-                    dapPresent = true;
-                    if (string.IsNullOrEmpty(comPort) &&
-                        SetupDiGetDeviceRegistryProperty(hDevInfo, ref devData, SPDRP_FRIENDLYNAME, out regType, buf, (uint)buf.Length, out reqSize))
+                    idSb.Clear();
+                    int idReq;
+                    string instId = "";
+                    if (SetupDiGetDeviceInstanceId(hDevInfo, ref devData, idSb, idSb.Capacity, out idReq))
+                        instId = idSb.ToString().ToUpperInvariant();
+
+                    if (!instId.Contains("&MI_"))
+                    {
+                        // Parent USB composite node: USB\VID_0D28&PID_0204\S3DAPxxxxxx
+                        int slash = instId.LastIndexOf('\\');
+                        string sn = (slash >= 0 && slash + 1 < instId.Length) ? instId.Substring(slash + 1) : "S3DAP";
+                        if (!serials.Contains(sn)) serials.Add(sn);
+                    }
+                    else if (SetupDiGetDeviceRegistryProperty(hDevInfo, ref devData, SPDRP_FRIENDLYNAME, out regType, buf, (uint)buf.Length, out reqSize))
                     {
                         string fname = Encoding.Unicode.GetString(buf, 0, (int)Math.Min(reqSize, (uint)buf.Length)).TrimEnd('\0');
                         var m = Regex.Match(fname, @"\((COM\d+)\)", RegexOptions.IgnoreCase);
-                        if (m.Success) comPort = m.Groups[1].Value.ToUpperInvariant();
+                        if (m.Success)
+                        {
+                            string cp = m.Groups[1].Value.ToUpperInvariant();
+                            if (!comPorts.Contains(cp)) comPorts.Add(cp);
+                        }
                     }
+                }
+
+                int count = Math.Max(serials.Count, comPorts.Count);
+                for (int k = 0; k < count; k++)
+                {
+                    result.Add(new UsbDeviceInfo
+                    {
+                        Serial = (k < serials.Count) ? serials[k] : "",
+                        ComPort = (k < comPorts.Count) ? comPorts[k] : ""
+                    });
                 }
             }
             catch { }
@@ -621,6 +667,7 @@ namespace C3DAPLinkTray
                 if (hDevInfo != IntPtr.Zero && hDevInfo != new IntPtr(-1))
                     SetupDiDestroyDeviceInfoList(hDevInfo);
             }
+            return result;
         }
 
         private readonly Control _uiInvoker;
@@ -664,6 +711,9 @@ namespace C3DAPLinkTray
         private int _deviceUartCount = 2;
         private volatile bool _usbDapPresent = false;
         private string _usbComPort = "";
+        private List<UsbDeviceInfo> _usbDevices = new List<UsbDeviceInfo>();
+        private string _activeTransport = "wifi";
+        private string _activeUsbSerial = "";
         private readonly List<DeviceProfile> _devices = new List<DeviceProfile>();
         private volatile bool _vendorFastMode = true;
         private volatile bool _proxyPaused = false;
@@ -700,6 +750,16 @@ namespace C3DAPLinkTray
         internal int DeviceUartCount { get { return _deviceUartCount; } }
         internal bool UsbDapPresent { get { return _usbDapPresent; } }
         internal string UsbComPort { get { return _usbComPort; } }
+        internal List<UsbDeviceInfo> UsbDevices { get { return _usbDevices; } }
+        internal bool WifiOnline { get { return _deviceOnline || _isConnected; } }
+        internal string ActiveTransport { get { return _activeTransport; } }
+        internal string ActiveUsbSerial { get { return _activeUsbSerial; } }
+        internal void SetActiveTransport(string transport, string usbSerial)
+        {
+            _activeTransport = (transport == "usb") ? "usb" : "wifi";
+            if (!string.IsNullOrEmpty(usbSerial)) _activeUsbSerial = usbSerial;
+            if (_mainWin != null) _mainWin.RefreshActiveConnections();
+        }
         internal string WorkMode { get { return _workMode; } }
         internal bool GdbServerEnabled { get { return _gdbServerEnabled; } }
         internal string KeilRootDir { get { return _keilRootDir; } }
@@ -1396,21 +1456,37 @@ namespace C3DAPLinkTray
             int missCount = 0;
             bool initialized = false;
             string trackedIp = "";
-            bool lastUsb = false;
-            string lastCom = "";
+            string lastUsbSig = "";
 
             while (_running)
             {
-                bool usbNow;
-                string comNow;
-                DetectUsbS3Device(out usbNow, out comNow);
-                if (usbNow != lastUsb || comNow != lastCom)
+                var usbList = DetectUsbS3Devices();
+                var sigSb = new StringBuilder();
+                foreach (var u in usbList) sigSb.Append(u.Serial).Append('|').Append(u.ComPort).Append(';');
+                string usbSig = sigSb.ToString();
+                if (usbSig != lastUsbSig)
                 {
-                    lastUsb = usbNow;
-                    lastCom = comNow;
-                    _usbDapPresent = usbNow;
-                    _usbComPort = comNow;
-                    if (_mainWin != null) _mainWin.UpdateUsbState(usbNow, comNow);
+                    lastUsbSig = usbSig;
+                    _usbDevices = usbList;
+                    _usbDapPresent = (usbList.Count > 0);
+                    _usbComPort = (usbList.Count > 0) ? usbList[0].ComPort : "";
+                    if (_usbDapPresent)
+                    {
+                        if (string.IsNullOrEmpty(_activeUsbSerial) || !usbList.Exists(u => u.Serial == _activeUsbSerial))
+                            _activeUsbSerial = usbList[0].Serial;
+                        // If Wi-Fi is currently offline, auto-switch active transport to USB so user can flash immediately
+                        if (!WifiOnline) _activeTransport = "usb";
+                    }
+                    else
+                    {
+                        _activeUsbSerial = "";
+                        if (_activeTransport == "usb") _activeTransport = "wifi";
+                    }
+                    if (_mainWin != null)
+                    {
+                        _mainWin.UpdateUsbState(_usbDapPresent, _usbComPort);
+                        _mainWin.RefreshActiveConnections();
+                    }
                 }
 
                 for (int i = 0; i < 30 && _running; i++)

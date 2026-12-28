@@ -676,12 +676,19 @@ def open_session(args, connect_override=None) -> Session:
         probes = ConnectHelper.get_all_connected_probes(blocking=False)
         if not probes:
             raise RuntimeError("No USB CMSIS-DAP probe found! Ensure ESP32-S3 is plugged into USB.")
+        uid_filter = (getattr(args, "uid", "") or "").strip().upper()
         chosen = None
-        for p in probes:
-            desc = (getattr(p, "description", "") or "").upper()
-            if "ESP32-S3" in desc or "CMSIS-DAP" in desc:
-                chosen = p
-                break
+        if uid_filter:
+            for p in probes:
+                if uid_filter in (getattr(p, "unique_id", "") or "").upper():
+                    chosen = p
+                    break
+        if chosen is None:
+            for p in probes:
+                desc = (getattr(p, "description", "") or "").upper()
+                if "ESP32-S3" in desc or "CMSIS-DAP" in desc:
+                    chosen = p
+                    break
         if chosen is None:
             chosen = probes[0]
         return Session(chosen, target_override=tgt_override, options=options)
@@ -733,6 +740,7 @@ def main():
     def add_common(p):
         p.add_argument("--ip", default=load_default_ip(), help="ESP32-C3/S3 IP (default: from config.txt)")
         p.add_argument("--usb", action="store_true", help="Connect directly to ESP32-S3 native USB CMSIS-DAP v2")
+        p.add_argument("--uid", default="", help="Optional USB serial number when multiple S3 probes are attached")
         p.add_argument("--port-dap", type=int, default=3240, help="elaphureLink TCP port (default: 3240)")
         p.add_argument("-t", "--target", default="cortex_m", help="Target name (e.g. stm32h743iitx, stm32f407vg)")
         p.add_argument("-f", "--freq", type=int, default=10000000, help="SWD clock Hz (default: 10000000)")

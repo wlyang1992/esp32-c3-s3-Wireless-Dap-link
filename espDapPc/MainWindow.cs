@@ -59,6 +59,9 @@ namespace C3DAPLinkTray
         private CheckBox _chkOffLockRdp;
 
         // Dashboard controls
+        private TextBlock _lblActiveSummary;
+        private StackPanel _activeConnList;
+        private TextBlock _lblUsbComHint;
         private ComboBox _cmbDevices;
         private TextBox _txtDashName;
         private TextBox _txtDashIp;
@@ -616,13 +619,13 @@ namespace C3DAPLinkTray
                         if (ok)
                         {
                             string modeTag = (_app.WorkMode == "pyocd") ? "Online (pyOCD :3333)" : "Connected (Keil)";
-                            SetBadgeVisual(2, modeTag, _app.DeviceIp);
+                            UpdateHeaderStatus(true, modeTag, _app.DeviceIp);
                             _lblConnFeedback.Foreground = Hex("#34D399");
                             _lblConnFeedback.Text = "✓ Online: " + _app.DeviceIp + "  |  " + info;
                         }
                         else
                         {
-                            SetBadgeVisual(0, "Offline", _app.DeviceIp);
+                            UpdateHeaderStatus(false, "Offline", _app.DeviceIp);
                             _lblConnFeedback.Foreground = Hex("#F87171");
                             _lblConnFeedback.Text = "✕ Offline: " + _app.DeviceIp;
                         }
@@ -696,7 +699,17 @@ namespace C3DAPLinkTray
                 Padding = new Thickness(10, 3, 10, 3),
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                ToolTip = "Click to switch to USB S3 transport and open Flash & Read",
                 Visibility = Visibility.Collapsed
+            };
+            _usbBadge.MouseLeftButtonUp += (s, e) =>
+            {
+                if (_app.UsbDevices.Count > 0)
+                    _app.SetActiveTransport("usb", _app.UsbDevices[0].Serial);
+                else
+                    _app.SetActiveTransport("usb", "");
+                ShowPage(1);
             };
             _lblUsbStatus = new TextBlock { Text = "🔌 USB S3", Foreground = Hex("#C7D2FE"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
             _usbBadge.Child = _lblUsbStatus;
@@ -816,6 +829,28 @@ namespace C3DAPLinkTray
             var g = new Grid();
             var stack = new StackPanel();
 
+            // Card 0: Active Connections Overview (USB + Wi-Fi unified view)
+            var cardActive = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
+            var activeStack = new StackPanel();
+            var activeHdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            _lblActiveSummary = new TextBlock
+            {
+                Text = "已连接 0 台设备  |  USB: 0   Wi-Fi: 0",
+                Foreground = Hex("#94A3B8"),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(_lblActiveSummary, Dock.Right);
+            activeHdr.Children.Add(_lblActiveSummary);
+            activeHdr.Children.Add(MakeSectionTitle(I18n.CurrentLang == "zh" ? "当前已连接设备（点击切换烧录通道）" : "Active Connections (Click to select channel)"));
+            activeStack.Children.Add(activeHdr);
+
+            _activeConnList = new StackPanel();
+            activeStack.Children.Add(_activeConnList);
+            cardActive.Child = activeStack;
+            stack.Children.Add(cardActive);
+
             // Card 1: Connection & Mode (Multi-Device)
             var cardConn = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
             var connStack = new StackPanel();
@@ -933,6 +968,16 @@ namespace C3DAPLinkTray
             _u3Row.Children.Add(_cmbBaud3);
             _u3Row.Children.Add(btnB3);
             uartStack.Children.Add(_u3Row);
+
+            _lblUsbComHint = new TextBlock
+            {
+                Text = "",
+                Foreground = Hex("#A5B4FC"),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 8, 0, 0),
+                Visibility = Visibility.Collapsed
+            };
+            uartStack.Children.Add(_lblUsbComHint);
 
             cardUart.Child = uartStack;
             stack.Children.Add(cardUart);
@@ -1053,6 +1098,11 @@ namespace C3DAPLinkTray
             _cmbTransport.Items.Add("Wi-Fi");
             _cmbTransport.Items.Add("USB S3");
             _cmbTransport.SelectedIndex = 0;
+            _cmbTransport.SelectionChanged += (s, e) =>
+            {
+                if (_suppressFlashEvents) return;
+                _app.SetActiveTransport(_cmbTransport.SelectedIndex == 1 ? "usb" : "wifi", _app.ActiveUsbSerial);
+            };
             Grid.SetColumn(_cmbTransport, 4);
             var lblSwdClk = new TextBlock { Text = "SWD:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
             Grid.SetColumn(lblSwdClk, 5);
@@ -1837,8 +1887,178 @@ namespace C3DAPLinkTray
 
         public void UpdateHeaderStatus(bool connected, string text, string ip)
         {
-            string chipTag = _app.IsS3 ? "[S3] " : "[C3] ";
-            SetBadgeVisual(connected ? 2 : 0, (connected ? chipTag : "") + text, ip);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                int usbCnt = _app.UsbDevices.Count;
+                if (connected)
+                {
+                    string chipTag = _app.IsS3 ? "[S3] " : "[C3] ";
+                    string extra = usbCnt > 0 ? string.Format(" (+USB×{0})", usbCnt) : "";
+                    SetBadgeVisual(2, chipTag + text + extra, ip);
+                }
+                else if (usbCnt > 0)
+                {
+                    string label = string.Format("USB Ready ({0}台) | Wi-Fi 离线", usbCnt);
+                    SetBadgeVisual(2, label, _app.UsbComPort);
+                }
+                else
+                {
+                    SetBadgeVisual(0, text, ip);
+                }
+                RefreshActiveConnections();
+            }));
+        }
+
+        public void RefreshActiveConnections()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_activeConnList == null || _lblActiveSummary == null) return;
+                _activeConnList.Children.Clear();
+
+                var usbList = _app.UsbDevices;
+                bool wifiUp = _app.WifiOnline;
+                int total = usbList.Count + (wifiUp ? 1 : 0);
+                bool isZh = (I18n.CurrentLang == "zh");
+
+                _lblActiveSummary.Foreground = total > 0 ? Hex("#34D399") : Hex("#F87171");
+                _lblActiveSummary.Text = isZh
+                    ? string.Format("已连接 {0} 台  |  🔌 USB: {1}   📶 Wi-Fi: {2}", total, usbList.Count, wifiUp ? 1 : 0)
+                    : string.Format("Connected: {0}  |  USB: {1}   Wi-Fi: {2}", total, usbList.Count, wifiUp ? 1 : 0);
+
+                // Sync Flash & Read transport ComboBox
+                if (_cmbTransport != null)
+                {
+                    _suppressFlashEvents = true;
+                    _cmbTransport.SelectedIndex = (_app.ActiveTransport == "usb") ? 1 : 0;
+                    _suppressFlashEvents = false;
+                }
+
+                // Update UART card USB COM hint
+                if (_lblUsbComHint != null)
+                {
+                    if (usbList.Count > 0)
+                    {
+                        var coms = usbList.Where(u => !string.IsNullOrEmpty(u.ComPort)).Select(u => u.ComPort).ToArray();
+                        string comStr = coms.Length > 0 ? string.Join(", ", coms) : "CDC";
+                        _lblUsbComHint.Text = isZh
+                            ? string.Format("🔌 检测到 USB 虚拟串口: {0}（直通 UART1，波特率随串口助手自动同步，无需经过 Wi-Fi）", comStr)
+                            : string.Format("🔌 USB Virtual COM: {0} (Direct UART1 bridge, auto baudrate sync)", comStr);
+                        _lblUsbComHint.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        _lblUsbComHint.Visibility = Visibility.Collapsed;
+                    }
+                }
+
+                if (total == 0)
+                {
+                    _activeConnList.Children.Add(new TextBlock
+                    {
+                        Text = isZh ? "暂未检测到在线设备：请插上 ESP32-S3 USB，或在下方连接/扫描局域网 Wi-Fi 设备。"
+                                    : "No active devices: plug in ESP32-S3 via USB, or connect/scan a Wi-Fi device below.",
+                        Foreground = Hex("#64748B"),
+                        FontSize = 11.5,
+                        Margin = new Thickness(0, 2, 0, 2)
+                    });
+                    return;
+                }
+
+                // Render USB devices
+                foreach (var u in usbList)
+                {
+                    string snCopy = u.Serial;
+                    bool isActive = (_app.ActiveTransport == "usb" && (string.IsNullOrEmpty(_app.ActiveUsbSerial) || _app.ActiveUsbSerial == u.Serial));
+                    string title = string.IsNullOrEmpty(u.Serial) ? "ESP32-S3" : ("ESP32-S3 [" + u.Serial + "]");
+                    string detail = string.IsNullOrEmpty(u.ComPort)
+                        ? "CMSIS-DAP v2 (Keil / pyOCD 免驱直连)"
+                        : string.Format("CMSIS-DAP v2 + 虚拟串口 {0} (Keil / pyOCD 直连)", u.ComPort);
+                    _activeConnList.Children.Add(MakeActiveConnRow("🔌 USB", "#4F46E5", title, detail, isActive,
+                        () => _app.SetActiveTransport("usb", snCopy),
+                        () => { _app.SetActiveTransport("usb", snCopy); ShowPage(1); }));
+                }
+
+                // Render online Wi-Fi device
+                if (wifiUp)
+                {
+                    bool isActive = (_app.ActiveTransport == "wifi");
+                    var prof = _app.Devices.Find(d => string.Equals(d.Ip, _app.DeviceIp, StringComparison.OrdinalIgnoreCase));
+                    string name = (prof != null && !string.IsNullOrWhiteSpace(prof.Name)) ? prof.Name : _app.DeviceIp;
+                    string chipLabel = _app.IsS3 ? "ESP32-S3" : "ESP32-C3";
+                    string title = string.Format("{0} ({1})", name, chipLabel);
+                    string detail = string.Format("{0}  |  {1} 路无线串口  |  {2}",
+                        _app.DeviceIp, _app.DeviceUartCount, _app.WorkMode == "pyocd" ? "pyOCD 模式" : "Keil 模式");
+                    _activeConnList.Children.Add(MakeActiveConnRow("📶 Wi-Fi", "#059669", title, detail, isActive,
+                        () => _app.SetActiveTransport("wifi", ""),
+                        () => { _app.SetActiveTransport("wifi", ""); ShowPage(1); }));
+                }
+            }));
+        }
+
+        private Border MakeActiveConnRow(string tag, string tagColor, string title, string detail, bool isActive, Action onSelect, Action onFlash)
+        {
+            var rowBorder = new Border
+            {
+                Background = isActive ? Hex("#172554") : Hex("#0F172A"),
+                BorderBrush = isActive ? Hex("#3B82F6") : Hex("#1E293B"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 0, 0, 6),
+                Cursor = Cursors.Hand
+            };
+            rowBorder.MouseLeftButtonUp += (s, e) => onSelect();
+
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var pill = new Border
+            {
+                Background = Hex(tagColor),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(7, 2, 7, 2),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            pill.Child = new TextBlock { Text = tag, Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold };
+            g.Children.Add(pill);
+
+            var txtStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var topLine = new StackPanel { Orientation = Orientation.Horizontal };
+            topLine.Children.Add(new TextBlock { Text = title, Foreground = Hex("#F8FAFC"), FontSize = 12.5, FontWeight = FontWeights.SemiBold });
+            if (isActive)
+            {
+                topLine.Children.Add(new TextBlock
+                {
+                    Text = (I18n.CurrentLang == "zh") ? "  ✓ 当前烧录通道" : "  ✓ Active",
+                    Foreground = Hex("#60A5FA"),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            txtStack.Children.Add(topLine);
+            txtStack.Children.Add(new TextBlock { Text = detail, Foreground = Hex("#94A3B8"), FontSize = 11, Margin = new Thickness(0, 2, 0, 0) });
+            Grid.SetColumn(txtStack, 1);
+            g.Children.Add(txtStack);
+
+            var btnGo = new Button
+            {
+                Content = (I18n.CurrentLang == "zh") ? "去烧录 →" : "Flash →",
+                Style = (Style)Resources[isActive ? "PrimaryBtn" : "SecondaryBtn"],
+                Padding = new Thickness(10, 4, 10, 4),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            btnGo.Click += (s, e) => { e.Handled = true; onFlash(); };
+            Grid.SetColumn(btnGo, 2);
+            g.Children.Add(btnGo);
+
+            rowBorder.Child = g;
+            return rowBorder;
         }
 
         public void UpdateChipCapabilities(string chip, int uartCount)
@@ -1861,13 +2081,18 @@ namespace C3DAPLinkTray
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
+                int cnt = _app.UsbDevices.Count;
                 if (_usbBadge != null)
                 {
                     _usbBadge.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
-                    _lblUsbStatus.Text = string.IsNullOrEmpty(comPort)
-                        ? "🔌 USB S3 CMSIS-DAP"
-                        : ("🔌 USB S3 (" + comPort + ")");
+                    if (cnt > 1)
+                        _lblUsbStatus.Text = string.Format("🔌 USB S3 ×{0} ({1})", cnt, comPort);
+                    else
+                        _lblUsbStatus.Text = string.IsNullOrEmpty(comPort)
+                            ? "🔌 USB S3 CMSIS-DAP"
+                            : ("🔌 USB S3 (" + comPort + ")");
                 }
+                RefreshActiveConnections();
             }));
         }
 
@@ -1940,6 +2165,7 @@ namespace C3DAPLinkTray
             UpdateModeButtons();
             UpdateChipCapabilities(_app.DeviceChip, _app.DeviceUartCount);
             UpdateUsbState(_app.UsbDapPresent, _app.UsbComPort);
+            RefreshActiveConnections();
 
             _suppressSettingEvents = false;
             _suppressFlashEvents = false;
@@ -2194,7 +2420,10 @@ namespace C3DAPLinkTray
         private string GetLinkArg()
         {
             if (_cmbTransport != null && _cmbTransport.SelectedIndex == 1)
-                return "--usb";
+            {
+                string uid = _app.ActiveUsbSerial;
+                return string.IsNullOrWhiteSpace(uid) ? "--usb" : ("--usb --uid " + uid);
+            }
             return "--ip " + _app.DeviceIp;
         }
 
