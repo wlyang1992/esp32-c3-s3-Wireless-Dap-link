@@ -1,0 +1,308 @@
+#include "usb_dap.h"
+#include "sdkconfig.h"
+
+#if CONFIG_IDF_TARGET_ESP32S3
+
+#include <string.h>
+#include <stdio.h>
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "tinyusb.h"
+#include "tusb.h"
+
+#include "cmsis_dap.h"
+#include "uart_bridge.h"
+
+static const char *TAG = "usb_dap";
+
+// =========================================================================
+// USB 复合设备描述符：CMSIS-DAP v2 (WinUSB Bulk) + USB CDC (UART1)
+// =========================================================================
+#define USB_VID             0x0D28      // ARM mbed / DAPLink 标准 VID
+#define USB_PID             0x0204      // CMSIS-DAP 标准 PID (Keil/pyOCD/OpenOCD 免配置识别)
+#define USB_BCD             0x0210      // USB 2.1 (BOS / MS OS 2.0 必需)
+
+enum {
+    ITF_NUM_VENDOR = 0,
+    ITF_NUM_CDC    = 1,
+    ITF_NUM_CDC_DATA = 2,
+    ITF_NUM_TOTAL  = 3
+};
+
+#define EPNUM_VENDOR_OUT    0x01
+#define EPNUM_VENDOR_IN     0x81
+#define EPNUM_CDC_NOTIF     0x82
+#define EPNUM_CDC_OUT       0x02
+#define EPNUM_CDC_IN        0x83
+
+#define TUSB_DESC_TOTAL_LEN (TUD_CONFIG_DESC_LEN + TUD_VENDOR_DESC_LEN + TUD_CDC_DESC_LEN)
+
+static const tusb_desc_device_t s_desc_device = {
+    .bLength            = sizeof(tusb_desc_device_t),
+    .bDescriptorType    = TUSB_DESC_DEVICE,
+    .bcdUSB             = USB_BCD,
+    .bDeviceClass       = TUSB_CLASS_MISC,
+    .bDeviceSubClass    = MISC_SUBCLASS_COMMON,
+    .bDeviceProtocol    = MISC_PROTOCOL_IAD,
+    .bMaxPacketSize0    = CFG_TUD_ENDPOINT0_SIZE,
+    .idVendor           = USB_VID,
+    .idProduct          = USB_PID,
+    .bcdDevice          = 0x0200,
+    .iManufacturer      = 0x01,
+    .iProduct           = 0x02,
+    .iSerialNumber      = 0x03,
+    .bNumConfigurations = 0x01
+};
+
+static const uint8_t s_desc_configuration[] = {
+    // Config: number, interface count, string index, total length, attribute, power in mA
+    TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL, 0, TUSB_DESC_TOTAL_LEN, 0x00, 500),
+    // Interface 0: CMSIS-DAP v2 Bulk Vendor (string idx 4 = "CMSIS-DAP v2")
+    TUD_VENDOR_DESCRIPTOR(ITF_NUM_VENDOR, 4, EPNUM_VENDOR_OUT, EPNUM_VENDOR_IN, 64),
+    // Interface 1-2: USB CDC 虚拟串口 (string idx 5 = "ESP32-S3 UART1")
+    TUD_CDC_DESCRIPTOR(ITF_NUM_CDC, 5, EPNUM_CDC_NOTIF, 8, EPNUM_CDC_OUT, EPNUM_CDC_IN, 64),
+};
+
+static char s_serial_str[24] = "S3DAP000000";
+
+static const char *s_string_desc[] = {
+    (const char[]){ 0x09, 0x04 },       // 0: English (0x0409)
+    "ESP32-S3 Wireless",                // 1: Manufacturer
+    "ESP32-S3 CMSIS-DAP",               // 2: Product (必须包含 CMSIS-DAP)
+    s_serial_str,                       // 3: Serial Number (由 MAC 生成)
+    "CMSIS-DAP v2",                     // 4: Vendor Interface (pyOCD/Keil 识别关键字)
+    "ESP32-S3 UART1 Bridge",            // 5: CDC Interface
+};
+
+// =========================================================================
+// BOS + MS OS 2.0 WinUSB 描述符（Windows 10/11 自动加载 WinUSB，无需手动装驱动）
+// =========================================================================
+#define VENDOR_REQUEST_MS_OS_20     0x20
+#define MS_OS_20_DESC_LEN           0xB2
+
+#define BOS_TOTAL_LEN               (TUD_BOS_DESC_LEN + TUD_BOS_MICROSOFT_OS_DESC_LEN)
+
+static const uint8_t s_desc_bos[] = {
+    TUD_BOS_DESCRIPTOR(BOS_TOTAL_LEN, 1),
+    TUD_BOS_MS_OS_20_DESCRIPTOR(MS_OS_20_DESC_LEN, VENDOR_REQUEST_MS_OS_20)
+};
+
+static const uint8_t s_desc_ms_os_20[] = {
+    // Set header: length, type, windows version, total length
+    U16_TO_U8S_LE(0x000A), U16_TO_U8S_LE(MS_OS_20_SET_HEADER_DESCRIPTOR),
+    U32_TO_U8S_LE(0x06030000), U16_TO_U8S_LE(MS_OS_20_DESC_LEN),
+
+    // Configuration subset header: length, type, configuration index, reserved, configuration total length
+    U16_TO_U8S_LE(0x0008), U16_TO_U8S_LE(MS_OS_20_SUBSET_HEADER_CONFIGURATION),
+    0, 0, U16_TO_U8S_LE(MS_OS_20_DESC_LEN - 0x0A),
+
+    // Function Subset header: length, type, first interface, reserved, subset length
+    U16_TO_U8S_LE(0x0008), U16_TO_U8S_LE(MS_OS_20_SUBSET_HEADER_FUNCTION),
+    ITF_NUM_VENDOR, 0, U16_TO_U8S_LE(MS_OS_20_DESC_LEN - 0x0A - 0x08),
+
+    // MS OS 2.0 Compatible ID descriptor: length, type, compatible ID, sub compatible ID
+    U16_TO_U8S_LE(0x0014), U16_TO_U8S_LE(MS_OS_20_FEATURE_COMPATBLE_ID),
+    'W', 'I', 'N', 'U', 'S', 'B', 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+
+    // MS OS 2.0 Registry property descriptor: DeviceInterfaceGUIDs = {CDB3B5AD-293B-4663-AA36-1AAE46463776}
+    U16_TO_U8S_LE(MS_OS_20_DESC_LEN - 0x0A - 0x08 - 0x08 - 0x14),
+    U16_TO_U8S_LE(MS_OS_20_FEATURE_REG_PROPERTY),
+    U16_TO_U8S_LE(0x0007),  // REG_MULTI_SZ
+    U16_TO_U8S_LE(0x002A),  // PropertyNameLength (21 UTF-16LE chars)
+    'D', 0, 'e', 0, 'v', 0, 'i', 0, 'c', 0, 'e', 0, 'I', 0, 'n', 0,
+    't', 0, 'e', 0, 'r', 0, 'f', 0, 'a', 0, 'c', 0, 'e', 0, 'G', 0,
+    'U', 0, 'I', 0, 'D', 0, 's', 0, 0, 0,
+    U16_TO_U8S_LE(0x0050),  // PropertyDataLength (40 UTF-16LE chars)
+    '{', 0, 'C', 0, 'D', 0, 'B', 0, '3', 0, 'B', 0, '5', 0, 'A', 0,
+    'D', 0, '-', 0, '2', 0, '9', 0, '3', 0, 'B', 0, '-', 0, '4', 0,
+    '6', 0, '6', 0, '3', 0, '-', 0, 'A', 0, 'A', 0, '3', 0, '6', 0,
+    '-', 0, '1', 0, 'A', 0, 'A', 0, 'E', 0, '4', 0, '6', 0, '4', 0,
+    '6', 0, '3', 0, '7', 0, '7', 0, '6', 0, '}', 0, 0, 0, 0, 0
+};
+
+TU_VERIFY_STATIC(sizeof(s_desc_ms_os_20) == MS_OS_20_DESC_LEN, "Incorrect MS OS 2.0 descriptor size");
+
+uint8_t const *tud_descriptor_bos_cb(void)
+{
+    return s_desc_bos;
+}
+
+bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_request_t const *request)
+{
+    if (stage != CONTROL_STAGE_SETUP) {
+        return true;
+    }
+    if (request->bmRequestType_bit.type == TUSB_REQ_TYPE_VENDOR &&
+        request->bRequest == VENDOR_REQUEST_MS_OS_20 &&
+        request->wIndex == 7) {
+        return tud_control_xfer(rhport, request, (void *)(uintptr_t)s_desc_ms_os_20, MS_OS_20_DESC_LEN);
+    }
+    return false;
+}
+
+// =========================================================================
+// 运行态回调与任务：CMSIS-DAP v2 + USB CDC <-> UART1
+// =========================================================================
+static SemaphoreHandle_t s_vendor_rx_sem = NULL;
+static volatile bool s_usb_mounted = false;
+
+static void usb_event_cb(tinyusb_event_t *event, void *arg)
+{
+    (void)arg;
+    if (!event) return;
+    if (event->id == TINYUSB_EVENT_ATTACHED) {
+        s_usb_mounted = true;
+    } else if (event->id == TINYUSB_EVENT_DETACHED) {
+        s_usb_mounted = false;
+    }
+}
+
+void tud_vendor_rx_cb(uint8_t itf, uint8_t const *buffer, uint16_t bufsize)
+{
+    (void)itf;
+    (void)buffer;
+    (void)bufsize;
+    if (s_vendor_rx_sem) {
+        xSemaphoreGive(s_vendor_rx_sem);
+    }
+}
+
+void tud_cdc_rx_cb(uint8_t itf)
+{
+    uint8_t buf[256];
+    uint32_t cnt = tud_cdc_n_read(itf, buf, sizeof(buf));
+    if (cnt > 0 && itf == 0) {
+        uart_bridge_usb_tx_from_pc(0, buf, cnt);
+    }
+}
+
+void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const *p_line_coding)
+{
+    if (itf == 0 && p_line_coding && p_line_coding->bit_rate >= 9600 && p_line_coding->bit_rate <= 2500000) {
+        uart_bridge_set_baudrate_ch(0, p_line_coding->bit_rate);
+    }
+}
+
+static void on_uart_rx_for_usb(int ch_idx, const uint8_t *data, size_t len)
+{
+    if (ch_idx != 0 || !s_usb_mounted || !tud_cdc_n_connected(0)) {
+        return;
+    }
+    size_t sent = 0;
+    while (sent < len) {
+        uint32_t avail = tud_cdc_n_write_available(0);
+        if (avail == 0) {
+            tud_cdc_n_write_flush(0);
+            break;
+        }
+        uint32_t chunk = (uint32_t)(len - sent);
+        if (chunk > avail) chunk = avail;
+        uint32_t w = tud_cdc_n_write(0, data + sent, chunk);
+        sent += w;
+        if (w == 0) break;
+    }
+    tud_cdc_n_write_flush(0);
+}
+
+static void usb_dap_task(void *arg)
+{
+    (void)arg;
+    static uint8_t req_buf[64];
+    static uint8_t resp_buf[DAP_PACKET_SIZE];
+
+    while (1) {
+        if (tud_vendor_available() == 0) {
+            xSemaphoreTake(s_vendor_rx_sem, pdMS_TO_TICKS(100));
+            continue;
+        }
+
+        uint32_t n = tud_vendor_read(req_buf, sizeof(req_buf));
+        if (n == 0) continue;
+
+        uint32_t resp_len = 0;
+        // USB Full-Speed Bulk 单包固定 64 字节，避免跨包重组问题
+        if (req_buf[0] == 0x00 && n >= 2 && req_buf[1] == 0xFF) {
+            resp_buf[0] = 0x00;
+            resp_buf[1] = 0x02;
+            resp_buf[2] = 64;
+            resp_buf[3] = 0x00;
+            resp_len = 4;
+        } else {
+            resp_len = dap_execute_command(req_buf, resp_buf);
+            if (resp_len > 64) resp_len = 64;
+        }
+
+        if (resp_len > 0) {
+            uint32_t sent = 0;
+            while (sent < resp_len && s_usb_mounted) {
+                uint32_t w = tud_vendor_write(resp_buf + sent, resp_len - sent);
+                sent += w;
+                if (sent < resp_len) {
+                    tud_vendor_flush();
+                    vTaskDelay(1);
+                }
+            }
+            tud_vendor_flush();
+        }
+    }
+}
+
+esp_err_t usb_dap_init(void)
+{
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(s_serial_str, sizeof(s_serial_str), "S3DAP%02X%02X%02X", mac[3], mac[4], mac[5]);
+
+    s_vendor_rx_sem = xSemaphoreCreateBinary();
+    if (!s_vendor_rx_sem) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    dap_init();
+
+    tinyusb_config_t tusb_cfg = { 0 };
+    tusb_cfg.port = TINYUSB_PORT_FULL_SPEED_0;
+    tusb_cfg.task.size = 4096;
+    tusb_cfg.task.priority = 5;
+    tusb_cfg.task.xCoreID = 1;
+    tusb_cfg.descriptor.device = &s_desc_device;
+    tusb_cfg.descriptor.string = s_string_desc;
+    tusb_cfg.descriptor.string_count = sizeof(s_string_desc) / sizeof(s_string_desc[0]);
+    tusb_cfg.descriptor.full_speed_config = s_desc_configuration;
+    tusb_cfg.event_cb = usb_event_cb;
+
+    esp_err_t err = tinyusb_driver_install(&tusb_cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "TinyUSB 初始化失败: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    uart_bridge_set_usb_rx_cb(on_uart_rx_for_usb);
+    xTaskCreatePinnedToCore(usb_dap_task, "usb_dap", 4096, NULL, 6, NULL, 1);
+
+    ESP_LOGI(TAG, "ESP32-S3 原生 USB 复合设备已启动 (CMSIS-DAP v2 WinUSB + CDC UART1, SN=%s)", s_serial_str);
+    return ESP_OK;
+}
+
+bool usb_dap_is_mounted(void)
+{
+    return s_usb_mounted || tud_mounted();
+}
+
+#else
+
+esp_err_t usb_dap_init(void)
+{
+    return ESP_OK;
+}
+
+bool usb_dap_is_mounted(void)
+{
+    return false;
+}
+
+#endif

@@ -3,6 +3,8 @@
 #include "uart_bridge.h"
 #include "swd_driver.h"
 #include "pin_config.h"
+#include "board_pins.h"
+#include "usb_dap.h"
 #include "wifi_config.h"
 #include "wifi_manager.h"
 
@@ -295,15 +297,29 @@ static esp_err_t status_get_handler(httpd_req_t *req)
     wifi_manager_get_ssid(ssid, sizeof(ssid));
     json_escape(ssid, esc_ssid, sizeof(esc_ssid));
 
-    char buf[320];
+    uint32_t b3 = (UART_BRIDGE_CH_COUNT >= 3) ? uart_bridge_get_baudrate_ch(2) : 0;
+    uint32_t b4 = (UART_BRIDGE_CH_COUNT >= 4) ? uart_bridge_get_baudrate_ch(3) : 0;
+
+    char buf[448];
     snprintf(buf, sizeof(buf),
-             "{\"baud\":%lu,\"baud2\":%lu,\"swd_hz\":%lu,\"heap\":%lu,\"uart_port\":%u,\"uart2_port\":%u,\"dap_port\":%u,\"ssid\":\"%s\",\"ap\":%s}",
+             "{\"chip\":\"%s\",\"uart_count\":%d,\"usb\":%s,"
+             "\"baud\":%lu,\"baud2\":%lu,\"baud3\":%lu,\"baud4\":%lu,"
+             "\"swd_hz\":%lu,\"heap\":%lu,"
+             "\"uart_port\":%u,\"uart2_port\":%u,\"uart3_port\":%u,\"uart4_port\":%u,"
+             "\"dap_port\":%u,\"ssid\":\"%s\",\"ap\":%s}",
+             BOARD_CHIP_NAME,
+             (int)UART_BRIDGE_CH_COUNT,
+             usb_dap_is_mounted() ? "true" : "false",
              (unsigned long)uart_bridge_get_baudrate_ch(0),
              (unsigned long)uart_bridge_get_baudrate_ch(1),
+             (unsigned long)b3,
+             (unsigned long)b4,
              (unsigned long)swd_get_clock(),
              (unsigned long)esp_get_free_heap_size(),
              (unsigned)UART_TCP_PORT,
              (unsigned)UART2_TCP_PORT,
+             (unsigned)UART3_TCP_PORT,
+             (unsigned)UART4_TCP_PORT,
              (unsigned)DAP_TCP_PORT,
              esc_ssid,
              wifi_manager_is_ap_active() ? "true" : "false");
@@ -322,7 +338,9 @@ static esp_err_t baud_post_handler(httpd_req_t *req)
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
         if (httpd_query_key_value(query, "ch", ch_str, sizeof(ch_str)) == ESP_OK) {
             int c = atoi(ch_str);
-            if (c == 2) ch_idx = 1;
+            if (c >= 1 && c <= UART_BRIDGE_CH_COUNT) {
+                ch_idx = c - 1;
+            }
         }
         if (httpd_query_key_value(query, "value", val_str, sizeof(val_str)) == ESP_OK) {
             uint32_t baud = (uint32_t)strtoul(val_str, NULL, 10);
@@ -383,12 +401,17 @@ static esp_err_t wifi_post_handler(httpd_req_t *req)
 static esp_err_t pins_get_handler(httpd_req_t *req)
 {
     const board_pin_cfg_t *p = pin_config_get();
-    char buf[160];
+    char buf[256];
     snprintf(buf, sizeof(buf),
-             "{\"nrst\":%d,\"clk\":%d,\"dio\":%d,\"u1tx\":%d,\"u1rx\":%d,\"u2tx\":%d,\"u2rx\":%d}",
+             "{\"chip\":\"%s\",\"nrst\":%d,\"clk\":%d,\"dio\":%d,"
+             "\"u1tx\":%d,\"u1rx\":%d,\"u2tx\":%d,\"u2rx\":%d,"
+             "\"u3tx\":%d,\"u3rx\":%d,\"u4tx\":%d,\"u4rx\":%d}",
+             BOARD_CHIP_NAME,
              (int)p->swd_nrst, (int)p->swd_clk, (int)p->swd_dio,
              (int)p->uart1_tx, (int)p->uart1_rx,
-             (int)p->uart2_tx, (int)p->uart2_rx);
+             (int)p->uart2_tx, (int)p->uart2_rx,
+             (int)p->uart3_tx, (int)p->uart3_rx,
+             (int)p->uart4_tx, (int)p->uart4_rx);
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, HTTPD_RESP_USE_STRLEN);
 }
@@ -405,7 +428,7 @@ static bool query_get_int(const char *query, const char *key, int *out)
 
 static esp_err_t pins_post_handler(httpd_req_t *req)
 {
-    char query[192] = {0};
+    char query[256] = {0};
     board_pin_cfg_t cfg = *pin_config_get();
     bool ok = false;
 
@@ -418,6 +441,10 @@ static esp_err_t pins_post_handler(httpd_req_t *req)
         if (query_get_int(query, "u1rx", &v)) cfg.uart1_rx = (gpio_num_t)v;
         if (query_get_int(query, "u2tx", &v)) cfg.uart2_tx = (gpio_num_t)v;
         if (query_get_int(query, "u2rx", &v)) cfg.uart2_rx = (gpio_num_t)v;
+        if (query_get_int(query, "u3tx", &v)) cfg.uart3_tx = (gpio_num_t)v;
+        if (query_get_int(query, "u3rx", &v)) cfg.uart3_rx = (gpio_num_t)v;
+        if (query_get_int(query, "u4tx", &v)) cfg.uart4_tx = (gpio_num_t)v;
+        if (query_get_int(query, "u4rx", &v)) cfg.uart4_rx = (gpio_num_t)v;
 
         if (pin_config_save(&cfg) == ESP_OK) {
             ok = true;

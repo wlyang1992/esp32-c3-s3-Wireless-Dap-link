@@ -3,6 +3,9 @@
 #include "pin_config.h"
 #include "led_status.h"
 #include "wifi_manager.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "rmt_uart.h"
+#endif
 
 #include <string.h>
 #include <errno.h>
@@ -44,8 +47,9 @@ typedef enum {
 } telnet_state_t;
 
 typedef struct {
-    int id;                     // 0=串口1, 1=串口2
+    int id;                     // 0=串口1, 1=串口2, 2=串口3(S3), 3=串口4(S3 RMT)
     uart_port_t uart_num;
+    bool is_rmt;
     gpio_num_t tx_pin;
     gpio_num_t rx_pin;
     int rx_buf_size;
@@ -62,10 +66,13 @@ typedef struct {
     int sb_len;
 } uart_ch_t;
 
+static uart_usb_rx_cb_t s_usb_rx_cb = NULL;
+
 static uart_ch_t s_ch[UART_BRIDGE_CH_COUNT] = {
     {
         .id = 0,
         .uart_num = UART_NUM_1,
+        .is_rmt = false,
         .tx_pin = PIN_TARGET_UART_TX,
         .rx_pin = PIN_TARGET_UART_RX,
         .rx_buf_size = 32 * 1024,
@@ -78,6 +85,7 @@ static uart_ch_t s_ch[UART_BRIDGE_CH_COUNT] = {
     {
         .id = 1,
         .uart_num = UART_NUM_0,
+        .is_rmt = false,
         .tx_pin = PIN_TARGET_UART2_TX,
         .rx_pin = PIN_TARGET_UART2_RX,
         .rx_buf_size = 16 * 1024,
@@ -86,12 +94,44 @@ static uart_ch_t s_ch[UART_BRIDGE_CH_COUNT] = {
         .nvs_key = "uart2_baud",
         .baudrate = UART_BRIDGE_DEFAULT_BAUDRATE,
         .client_sock = -1,
-    }
+    },
+#if CONFIG_IDF_TARGET_ESP32S3
+    {
+        .id = 2,
+        .uart_num = UART_NUM_2,
+        .is_rmt = false,
+        .tx_pin = PIN_TARGET_UART3_TX,
+        .rx_pin = PIN_TARGET_UART3_RX,
+        .rx_buf_size = 16 * 1024,
+        .tx_buf_size = 2 * 1024,
+        .tcp_port = 8082,
+        .nvs_key = "uart3_baud",
+        .baudrate = UART_BRIDGE_DEFAULT_BAUDRATE,
+        .client_sock = -1,
+    },
+    {
+        .id = 3,
+        .uart_num = UART_NUM_MAX,
+        .is_rmt = true,
+        .tx_pin = PIN_TARGET_UART4_TX,
+        .rx_pin = PIN_TARGET_UART4_RX,
+        .rx_buf_size = 4 * 1024,
+        .tx_buf_size = 1024,
+        .tcp_port = 8083,
+        .nvs_key = "uart4_baud",
+        .baudrate = 115200,
+        .client_sock = -1,
+    },
+#endif
 };
 
 static void update_led_for_uarts(void)
 {
-    if (s_ch[0].client_sock >= 0 || s_ch[1].client_sock >= 0) {
+    bool any_conn = false;
+    for (int i = 0; i < UART_BRIDGE_CH_COUNT; i++) {
+        if (s_ch[i].client_sock >= 0) { any_conn = true; break; }
+    }
+    if (any_conn) {
         led_status_set(LED_STATE_ACTIVE);
     } else if (wifi_manager_is_connected()) {
         led_status_set(LED_STATE_CONNECTED);
@@ -326,7 +366,12 @@ static void process_tcp_to_uart(uart_ch_t *ch, int sock, const uint8_t *in_buf, 
     }
 
     if (out_len > 0) {
+#if CONFIG_IDF_TARGET_ESP32S3
+        if (ch->is_rmt) rmt_uart_write_bytes(out_buf, out_len);
+        else            uart_write_bytes(ch->uart_num, out_buf, out_len);
+#else
         uart_write_bytes(ch->uart_num, out_buf, out_len);
+#endif
     }
 }
 
@@ -344,9 +389,19 @@ static void uart_rx_to_tcp_task(void *arg)
     }
 
     while (1) {
-        int len = uart_read_bytes(ch->uart_num, rx_buf, TCP_CHUNK_SIZE, pdMS_TO_TICKS(2));
+        int len;
+#if CONFIG_IDF_TARGET_ESP32S3
+        if (ch->is_rmt) len = rmt_uart_read_bytes(rx_buf, TCP_CHUNK_SIZE, pdMS_TO_TICKS(5));
+        else            len = uart_read_bytes(ch->uart_num, rx_buf, TCP_CHUNK_SIZE, pdMS_TO_TICKS(2));
+#else
+        len = uart_read_bytes(ch->uart_num, rx_buf, TCP_CHUNK_SIZE, pdMS_TO_TICKS(2));
+#endif
         if (len <= 0) {
             continue;
+        }
+        // S3 USB CDC 同步转发（UART1 -> CDC0, UART2 -> CDC1）
+        if (s_usb_rx_cb && ch->id < 2) {
+            s_usb_rx_cb(ch->id, rx_buf, (size_t)len);
         }
         int sock = ch->client_sock;
         if (sock >= 0) {
@@ -467,33 +522,40 @@ static void tcp_server_to_uart_task(void *arg)
 
 static esp_err_t init_single_channel(uart_ch_t *ch)
 {
+    uint32_t max_b = ch->is_rmt ? 115200 : 2500000;
     nvs_handle_t nvs;
     if (nvs_open("dap_cfg", NVS_READONLY, &nvs) == ESP_OK) {
         uint32_t saved_baud = 0;
         if (nvs_get_u32(nvs, ch->nvs_key, &saved_baud) == ESP_OK &&
-            saved_baud >= 9600 && saved_baud <= 2000000) {
+            saved_baud >= 9600 && saved_baud <= max_b) {
             ch->baudrate = saved_baud;
         }
         nvs_close(nvs);
     }
 
-    uart_config_t uart_cfg = {
-        .baud_rate  = (int)ch->baudrate,
-        .data_bits  = UART_DATA_8_BITS,
-        .parity     = UART_PARITY_DISABLE,
-        .stop_bits  = UART_STOP_BITS_1,
-        .flow_ctrl  = UART_HW_FLOWCTRL_DISABLE,
-        .source_clk = UART_SCLK_DEFAULT,
-    };
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (ch->is_rmt) {
+        ESP_ERROR_CHECK(rmt_uart_init(ch->tx_pin, ch->rx_pin, ch->baudrate));
+    } else
+#endif
+    {
+        uart_config_t uart_cfg = {
+            .baud_rate  = (int)ch->baudrate,
+            .data_bits  = UART_DATA_8_BITS,
+            .parity     = UART_PARITY_DISABLE,
+            .stop_bits  = UART_STOP_BITS_1,
+            .flow_ctrl  = UART_HW_FLOWCTRL_DISABLE,
+            .source_clk = UART_SCLK_DEFAULT,
+        };
+        ESP_ERROR_CHECK(uart_driver_install(ch->uart_num, ch->rx_buf_size, ch->tx_buf_size, 0, NULL, 0));
+        ESP_ERROR_CHECK(uart_param_config(ch->uart_num, &uart_cfg));
+        ESP_ERROR_CHECK(uart_set_pin(ch->uart_num, ch->tx_pin, ch->rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+        ESP_ERROR_CHECK(gpio_set_pull_mode(ch->rx_pin, GPIO_PULLUP_ONLY));
+    }
 
-    ESP_ERROR_CHECK(uart_driver_install(ch->uart_num, ch->rx_buf_size, ch->tx_buf_size, 0, NULL, 0));
-    ESP_ERROR_CHECK(uart_param_config(ch->uart_num, &uart_cfg));
-    ESP_ERROR_CHECK(uart_set_pin(ch->uart_num, ch->tx_pin, ch->rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
-    ESP_ERROR_CHECK(gpio_set_pull_mode(ch->rx_pin, GPIO_PULLUP_ONLY));
-
-    const char *rx_name = (ch->id == 0) ? "uart1_rx" : "uart2_rx";
-    const char *tx_name = (ch->id == 0) ? "uart1_tx" : "uart2_tx";
-
+    char rx_name[24], tx_name[24];
+    snprintf(rx_name, sizeof(rx_name), "uart%d_rx", ch->id + 1);
+    snprintf(tx_name, sizeof(tx_name), "uart%d_tx", ch->id + 1);
     xTaskCreate(uart_rx_to_tcp_task, rx_name, 3072, ch, 6, NULL);
     xTaskCreate(tcp_server_to_uart_task, tx_name, 3072, ch, 6, NULL);
     return ESP_OK;
@@ -510,18 +572,56 @@ esp_err_t uart_bridge_init(uint16_t port1, uint16_t port2)
     s_ch[1].tx_pin = pins->uart2_tx;
     s_ch[1].rx_pin = pins->uart2_rx;
 
-    ESP_ERROR_CHECK(init_single_channel(&s_ch[0]));
-    ESP_ERROR_CHECK(init_single_channel(&s_ch[1]));
+#if CONFIG_IDF_TARGET_ESP32S3
+    s_ch[2].tcp_port = port2 + 1; // 8082
+    s_ch[2].tx_pin = pins->uart3_tx;
+    s_ch[2].rx_pin = pins->uart3_rx;
+
+    s_ch[3].tcp_port = port2 + 2; // 8083
+    s_ch[3].tx_pin = pins->uart4_tx;
+    s_ch[3].rx_pin = pins->uart4_rx;
+#endif
+
+    for (int i = 0; i < UART_BRIDGE_CH_COUNT; i++) {
+        ESP_ERROR_CHECK(init_single_channel(&s_ch[i]));
+    }
     return ESP_OK;
+}
+
+void uart_bridge_usb_tx_from_pc(int ch_idx, const uint8_t *data, size_t len)
+{
+    if (ch_idx < 0 || ch_idx >= UART_BRIDGE_CH_COUNT || !data || len == 0) return;
+    uart_ch_t *ch = &s_ch[ch_idx];
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (ch->is_rmt) rmt_uart_write_bytes(data, len);
+    else            uart_write_bytes(ch->uart_num, data, len);
+#else
+    uart_write_bytes(ch->uart_num, data, len);
+#endif
+}
+
+void uart_bridge_set_usb_rx_cb(uart_usb_rx_cb_t cb)
+{
+    s_usb_rx_cb = cb;
 }
 
 esp_err_t uart_bridge_set_baudrate_ch(int ch_idx, uint32_t baudrate)
 {
-    if (ch_idx < 0 || ch_idx >= UART_BRIDGE_CH_COUNT || baudrate < 9600 || baudrate > 2000000) {
+    if (ch_idx < 0 || ch_idx >= UART_BRIDGE_CH_COUNT) {
         return ESP_ERR_INVALID_ARG;
     }
     uart_ch_t *ch = &s_ch[ch_idx];
-    esp_err_t err = uart_set_baudrate(ch->uart_num, baudrate);
+    uint32_t max_b = ch->is_rmt ? 115200 : 2500000;
+    if (baudrate < 9600 || baudrate > max_b) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err;
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (ch->is_rmt) err = rmt_uart_set_baudrate(baudrate);
+    else            err = uart_set_baudrate(ch->uart_num, baudrate);
+#else
+    err = uart_set_baudrate(ch->uart_num, baudrate);
+#endif
     if (err == ESP_OK) {
         ch->baudrate = baudrate;
         nvs_handle_t nvs;

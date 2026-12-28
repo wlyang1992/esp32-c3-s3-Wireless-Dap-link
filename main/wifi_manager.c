@@ -1,5 +1,6 @@
 #include "wifi_manager.h"
 #include "wifi_config.h"
+#include "board_pins.h"
 #include "led_status.h"
 #include "offline_flash.h"
 
@@ -20,7 +21,7 @@
 static const char *TAG = "wifi_mgr";
 
 #define WIFI_MAX_RETRY_BEFORE_AP    5
-#define PIN_BOOT_BUTTON             GPIO_NUM_9
+#define PIN_BOOT_BUTTON             PIN_BOOT_BUTTON_GPIO
 #define DISCOVERY_UDP_PORT          3241
 
 static volatile bool s_connected = false;
@@ -337,8 +338,9 @@ static void udp_discovery_task(void *arg)
         }
         rx[n] = '\0';
         if (strncmp(rx, "C3DAP_DISCOVER", 14) == 0 && s_connected && s_cur_ip[0] != '\0') {
-            int len = snprintf(tx, sizeof(tx), "C3DAP_HERE|%s|%02X%02X%02X|%s",
-                               s_cur_ip, mac[3], mac[4], mac[5], s_cur_ssid);
+            int len = snprintf(tx, sizeof(tx), "C3DAP_HERE|%s|%02X%02X%02X|%s|%s|%d",
+                               s_cur_ip, mac[3], mac[4], mac[5], s_cur_ssid,
+                               BOARD_CHIP_NAME, BOARD_UART_COUNT);
             sendto(sock, tx, len, 0, (struct sockaddr *)&from, from_len);
         }
     }

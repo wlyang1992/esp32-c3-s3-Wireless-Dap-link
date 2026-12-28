@@ -556,6 +556,73 @@ namespace C3DAPLinkTray
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyIcon(IntPtr hIcon);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SP_DEVINFO_DATA
+        {
+            public uint cbSize;
+            public Guid ClassGuid;
+            public uint DevInst;
+            public IntPtr Reserved;
+        }
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern IntPtr SetupDiGetClassDevs(IntPtr ClassGuid, string Enumerator, IntPtr hwndParent, uint Flags);
+
+        [DllImport("setupapi.dll", SetLastError = true)]
+        private static extern bool SetupDiEnumDeviceInfo(IntPtr DeviceInfoSet, uint MemberIndex, ref SP_DEVINFO_DATA DeviceInfoData);
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern bool SetupDiGetDeviceRegistryProperty(IntPtr DeviceInfoSet, ref SP_DEVINFO_DATA DeviceInfoData, uint Property, out uint PropertyRegDataType, byte[] PropertyBuffer, uint PropertyBufferSize, out uint RequiredSize);
+
+        [DllImport("setupapi.dll", SetLastError = true)]
+        private static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
+
+        private const uint DIGCF_PRESENT = 0x02;
+        private const uint DIGCF_ALLCLASSES = 0x04;
+        private const uint SPDRP_HARDWAREID = 0x01;
+        private const uint SPDRP_FRIENDLYNAME = 0x0C;
+
+        private static void DetectUsbS3Device(out bool dapPresent, out string comPort)
+        {
+            dapPresent = false;
+            comPort = "";
+            IntPtr hDevInfo = IntPtr.Zero;
+            try
+            {
+                hDevInfo = SetupDiGetClassDevs(IntPtr.Zero, "USB", IntPtr.Zero, DIGCF_PRESENT | DIGCF_ALLCLASSES);
+                if (hDevInfo == IntPtr.Zero || hDevInfo == new IntPtr(-1)) return;
+
+                byte[] buf = new byte[1024];
+                var devData = new SP_DEVINFO_DATA();
+                devData.cbSize = (uint)Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
+
+                for (uint i = 0; SetupDiEnumDeviceInfo(hDevInfo, i, ref devData); i++)
+                {
+                    uint regType, reqSize;
+                    if (!SetupDiGetDeviceRegistryProperty(hDevInfo, ref devData, SPDRP_HARDWAREID, out regType, buf, (uint)buf.Length, out reqSize))
+                        continue;
+                    string hwId = Encoding.Unicode.GetString(buf, 0, (int)Math.Min(reqSize, (uint)buf.Length)).ToUpperInvariant();
+                    if (!hwId.Contains("VID_0D28&PID_0204"))
+                        continue;
+
+                    dapPresent = true;
+                    if (string.IsNullOrEmpty(comPort) &&
+                        SetupDiGetDeviceRegistryProperty(hDevInfo, ref devData, SPDRP_FRIENDLYNAME, out regType, buf, (uint)buf.Length, out reqSize))
+                    {
+                        string fname = Encoding.Unicode.GetString(buf, 0, (int)Math.Min(reqSize, (uint)buf.Length)).TrimEnd('\0');
+                        var m = Regex.Match(fname, @"\((COM\d+)\)", RegexOptions.IgnoreCase);
+                        if (m.Success) comPort = m.Groups[1].Value.ToUpperInvariant();
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (hDevInfo != IntPtr.Zero && hDevInfo != new IntPtr(-1))
+                    SetupDiDestroyDeviceInfoList(hDevInfo);
+            }
+        }
+
         private readonly Control _uiInvoker;
         private readonly NotifyIcon _trayIcon;
         private readonly Icon _iconConnected;
@@ -593,6 +660,10 @@ namespace C3DAPLinkTray
         private readonly OnProxyDisconnectCallback _disconnectCallback;
 
         private string _deviceIp = "192.168.50.242";
+        private string _deviceChip = "esp32c3";
+        private int _deviceUartCount = 2;
+        private volatile bool _usbDapPresent = false;
+        private string _usbComPort = "";
         private readonly List<DeviceProfile> _devices = new List<DeviceProfile>();
         private volatile bool _vendorFastMode = true;
         private volatile bool _proxyPaused = false;
@@ -624,6 +695,11 @@ namespace C3DAPLinkTray
 
         internal bool IsExiting { get { return _isExiting; } }
         internal string DeviceIp { get { return _deviceIp; } }
+        internal string DeviceChip { get { return _deviceChip; } }
+        internal bool IsS3 { get { return string.Equals(_deviceChip, "esp32s3", StringComparison.OrdinalIgnoreCase); } }
+        internal int DeviceUartCount { get { return _deviceUartCount; } }
+        internal bool UsbDapPresent { get { return _usbDapPresent; } }
+        internal string UsbComPort { get { return _usbComPort; } }
         internal string WorkMode { get { return _workMode; } }
         internal bool GdbServerEnabled { get { return _gdbServerEnabled; } }
         internal string KeilRootDir { get { return _keilRootDir; } }
@@ -724,7 +800,11 @@ namespace C3DAPLinkTray
                     int swd = ParseJsonInt(json, "swd_hz", 0);
                     int b1 = ParseJsonInt(json, "baud1", 0);
                     if (b1 == 0) b1 = ParseJsonInt(json, "baud", 0);
-                    info = string.Format("SWD {0:0.#} MHz | UART1 {1}", swd / 1000000.0, b1);
+                    string chip = ParseJsonStr(json, "chip", "esp32c3");
+                    int ucnt = ParseJsonInt(json, "uart_count", string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) ? 4 : 2);
+                    UpdateChipInfo(chip, ucnt);
+                    string chipTag = IsS3 ? "ESP32-S3" : "ESP32-C3";
+                    info = string.Format("{0} | SWD {1:0.#} MHz | UART1 {2}", chipTag, swd / 1000000.0, b1);
                     return true;
                 }
             }
@@ -788,6 +868,11 @@ namespace C3DAPLinkTray
                 string url = string.Format(
                     "http://{0}/api/pins?u1tx={1}&u1rx={2}&nrst={3}&clk={4}&dio={5}&u2tx={6}&u2rx={7}",
                     _deviceIp, chosen[0], chosen[1], chosen[2], chosen[3], chosen[4], chosen[5], chosen[6]);
+                if (chosen.Length >= 11)
+                {
+                    url += string.Format("&u3tx={0}&u3rx={1}&u4tx={2}&u4rx={3}",
+                        chosen[7], chosen[8], chosen[9], chosen[10]);
+                }
                 var req = (HttpWebRequest)WebRequest.Create(url);
                 req.Method = "POST";
                 req.ContentLength = 0;
@@ -1254,7 +1339,20 @@ namespace C3DAPLinkTray
             _forceReconnect = true;
         }
 
-        private static bool UdpHeartbeatPing(string ip)
+        private void UpdateChipInfo(string chip, int uartCount)
+        {
+            if (string.IsNullOrWhiteSpace(chip)) chip = "esp32c3";
+            if (uartCount < 2) uartCount = 2;
+            bool changed = !string.Equals(_deviceChip, chip, StringComparison.OrdinalIgnoreCase) || _deviceUartCount != uartCount;
+            _deviceChip = chip.ToLowerInvariant();
+            _deviceUartCount = uartCount;
+            if (changed && _mainWin != null)
+            {
+                _mainWin.UpdateChipCapabilities(_deviceChip, _deviceUartCount);
+            }
+        }
+
+        private bool UdpHeartbeatPing(string ip)
         {
             if (string.IsNullOrWhiteSpace(ip)) return false;
             try
@@ -1270,7 +1368,22 @@ namespace C3DAPLinkTray
                     var remote = new IPEndPoint(IPAddress.Any, 0);
                     byte[] resp = udp.Receive(ref remote);
                     string text = Encoding.ASCII.GetString(resp);
-                    return text.StartsWith("C3DAP_HERE|");
+                    if (text.StartsWith("C3DAP_HERE|"))
+                    {
+                        string[] parts = text.Split('|');
+                        if (parts.Length >= 5)
+                        {
+                            int uc = 2;
+                            if (parts.Length >= 6) int.TryParse(parts[5], out uc);
+                            UpdateChipInfo(parts[4], uc > 0 ? uc : (parts[4].Equals("esp32s3", StringComparison.OrdinalIgnoreCase) ? 4 : 2));
+                        }
+                        else
+                        {
+                            UpdateChipInfo("esp32c3", 2);
+                        }
+                        return true;
+                    }
+                    return false;
                 }
             }
             catch
@@ -1284,9 +1397,23 @@ namespace C3DAPLinkTray
             int missCount = 0;
             bool initialized = false;
             string trackedIp = "";
+            bool lastUsb = false;
+            string lastCom = "";
 
             while (_running)
             {
+                bool usbNow;
+                string comNow;
+                DetectUsbS3Device(out usbNow, out comNow);
+                if (usbNow != lastUsb || comNow != lastCom)
+                {
+                    lastUsb = usbNow;
+                    lastCom = comNow;
+                    _usbDapPresent = usbNow;
+                    _usbComPort = comNow;
+                    if (_mainWin != null) _mainWin.UpdateUsbState(usbNow, comNow);
+                }
+
                 for (int i = 0; i < 30 && _running; i++)
                 {
                     Thread.Sleep(100);
@@ -1747,9 +1874,22 @@ namespace C3DAPLinkTray
             return (m.Success && int.TryParse(m.Groups[1].Value, out v)) ? v : fallback;
         }
 
+        private static string ParseJsonStr(string json, string key, string fallback)
+        {
+            var m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"([^\"]*)\"");
+            return m.Success ? m.Groups[1].Value : fallback;
+        }
+
         internal bool FetchPinsFromDevice(out int[] vals, out string errMsg)
         {
+            string chip;
+            return FetchPinsFromDevice(out vals, out chip, out errMsg);
+        }
+
+        internal bool FetchPinsFromDevice(out int[] vals, out string chip, out string errMsg)
+        {
             vals = new int[7];
+            chip = "esp32c3";
             errMsg = null;
             try
             {
@@ -1760,6 +1900,7 @@ namespace C3DAPLinkTray
                 using (var sr = new StreamReader(resp.GetResponseStream()))
                 {
                     string json = sr.ReadToEnd();
+                    chip = ParseJsonStr(json, "chip", "esp32c3");
                     int u1tx = ParseJsonInt(json, "u1tx", -1);
                     int u1rx = ParseJsonInt(json, "u1rx", -1);
                     int nrst = ParseJsonInt(json, "nrst", -1);
@@ -1772,7 +1913,20 @@ namespace C3DAPLinkTray
                         errMsg = I18n.T("pin_incomplete");
                         return false;
                     }
-                    vals = new[] { u1tx, u1rx, nrst, clk, dio, u2tx, u2rx };
+                    if (string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase))
+                    {
+                        int u3tx = ParseJsonInt(json, "u3tx", 1);
+                        int u3rx = ParseJsonInt(json, "u3rx", 2);
+                        int u4tx = ParseJsonInt(json, "u4tx", 3);
+                        int u4rx = ParseJsonInt(json, "u4rx", 4);
+                        vals = new[] { u1tx, u1rx, nrst, clk, dio, u2tx, u2rx, u3tx, u3rx, u4tx, u4rx };
+                        UpdateChipInfo("esp32s3", 4);
+                    }
+                    else
+                    {
+                        vals = new[] { u1tx, u1rx, nrst, clk, dio, u2tx, u2rx };
+                        UpdateChipInfo("esp32c3", 2);
+                    }
                     return true;
                 }
             }
@@ -1977,9 +2131,10 @@ namespace C3DAPLinkTray
                                         string[] parts = text.Split('|');
                                         if (parts.Length >= 4)
                                         {
+                                            string chip = (parts.Length >= 5 && !string.IsNullOrWhiteSpace(parts[4])) ? parts[4].Trim() : "esp32c3";
                                             lock (foundLock)
                                             {
-                                                found[parts[1]] = new[] { parts[1], parts[2], parts[3] };
+                                                found[parts[1]] = new[] { parts[1], parts[2], parts[3], chip };
                                             }
                                         }
                                     }

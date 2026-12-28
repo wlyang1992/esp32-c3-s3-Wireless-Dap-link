@@ -653,9 +653,6 @@ def flash_via_vendor_0x88(session, target, file_path: str, base_address=None, ch
 
 
 def open_session(args, connect_override=None) -> Session:
-    iface = ElaphureTCPInterface(args.ip, args.port_dap)
-    dap = DAPAccessCMSISDAP(iface.serial_number, interface=iface)
-    probe = CMSISDAPProbe(dap)
     cmd = getattr(args, "cmd", "")
     is_rdp_op = cmd in ("unlock", "lock")
     options = {
@@ -673,6 +670,25 @@ def open_session(args, connect_override=None) -> Session:
     if args.pack and not is_rdp_op:
         options["pack"] = args.pack
     tgt_override = "cortex_m" if is_rdp_op else args.target
+
+    if getattr(args, "usb", False):
+        from pyocd.core.helpers import ConnectHelper
+        probes = ConnectHelper.get_all_connected_probes(blocking=False)
+        if not probes:
+            raise RuntimeError("No USB CMSIS-DAP probe found! Ensure ESP32-S3 is plugged into USB.")
+        chosen = None
+        for p in probes:
+            desc = (getattr(p, "description", "") or "").upper()
+            if "ESP32-S3" in desc or "CMSIS-DAP" in desc:
+                chosen = p
+                break
+        if chosen is None:
+            chosen = probes[0]
+        return Session(chosen, target_override=tgt_override, options=options)
+
+    iface = ElaphureTCPInterface(args.ip, args.port_dap)
+    dap = DAPAccessCMSISDAP(iface.serial_number, interface=iface)
+    probe = CMSISDAPProbe(dap)
     return Session(probe, target_override=tgt_override, options=options)
 
 
@@ -715,7 +731,8 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     def add_common(p):
-        p.add_argument("--ip", default=load_default_ip(), help="ESP32-C3 IP (default: from config.txt)")
+        p.add_argument("--ip", default=load_default_ip(), help="ESP32-C3/S3 IP (default: from config.txt)")
+        p.add_argument("--usb", action="store_true", help="Connect directly to ESP32-S3 native USB CMSIS-DAP v2")
         p.add_argument("--port-dap", type=int, default=3240, help="elaphureLink TCP port (default: 3240)")
         p.add_argument("-t", "--target", default="cortex_m", help="Target name (e.g. stm32h743iitx, stm32f407vg)")
         p.add_argument("-f", "--freq", type=int, default=10000000, help="SWD clock Hz (default: 10000000)")
@@ -1132,7 +1149,10 @@ def main():
             print(f"[ERROR] ESP32-C3 rejected upload (HTTP {resp.status}): {resp_body}", file=sys.stderr)
             sys.exit(1)
 
-    print(f"[C3-pyOCD] Connecting to {args.ip}:{args.port_dap} (target={args.target}, SWD={args.freq} Hz)...")
+    if getattr(args, "usb", False):
+        print(f"[C3-pyOCD] Connecting via native USB CMSIS-DAP (target={args.target}, SWD={args.freq} Hz)...")
+    else:
+        print(f"[C3-pyOCD] Connecting to {args.ip}:{args.port_dap} (target={args.target}, SWD={args.freq} Hz)...")
     with AutoConnectSession(args) as session:
         board = session.board
         target = board.target
@@ -1436,13 +1456,14 @@ def main():
             print(f"[C3-pyOCD] Flashing {args.file} ...", flush=True)
 
             used_0x88 = False
-            try:
-                used_0x88 = flash_via_vendor_0x88(
-                    session, target, args.file, args.base_address, args.chip_erase
-                )
-            except Exception as e:
-                print(f"[C3-pyOCD] 0x88 FlashOS failed ({e}), falling back to standard pyOCD...", flush=True)
-                used_0x88 = False
+            if not getattr(args, "usb", False):
+                try:
+                    used_0x88 = flash_via_vendor_0x88(
+                        session, target, args.file, args.base_address, args.chip_erase
+                    )
+                except Exception as e:
+                    print(f"[C3-pyOCD] 0x88 FlashOS failed ({e}), falling back to standard pyOCD...", flush=True)
+                    used_0x88 = False
 
             if not used_0x88:
                 if not has_analyzer:

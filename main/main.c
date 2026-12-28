@@ -12,6 +12,7 @@
 #include "swd_driver.h"
 #include "elaphure_server.h"
 #include "offline_flash.h"
+#include "usb_dap.h"
 #include "web_console.h"
 
 static const char *TAG = "main";
@@ -31,11 +32,16 @@ void app_main(void)
     const board_pin_cfg_t *pins = pin_config_get();
 
     ESP_LOGI(TAG, "================================================");
-    ESP_LOGI(TAG, "  ESP32-C3 Wireless DAPLink + 双路高速无线串口");
-    ESP_LOGI(TAG, "  SWD: nRST=%d SWCLK=%d SWDIO=%d | 串口1: TX=%d RX=%d | 串口2: TX=%d RX=%d",
+    ESP_LOGI(TAG, "  %s Wireless DAPLink + %d路无线串口", BOARD_CHIP_NAME, BOARD_UART_COUNT);
+    ESP_LOGI(TAG, "  SWD: nRST=%d SWCLK=%d SWDIO=%d | U1: TX=%d RX=%d | U2: TX=%d RX=%d",
              pins->swd_nrst, pins->swd_clk, pins->swd_dio,
              pins->uart1_tx, pins->uart1_rx,
              pins->uart2_tx, pins->uart2_rx);
+#if CONFIG_IDF_TARGET_ESP32S3
+    ESP_LOGI(TAG, "  U3: TX=%d RX=%d | U4(RMT): TX=%d RX=%d | USB: CMSIS-DAP v2 + CDC",
+             pins->uart3_tx, pins->uart3_rx,
+             pins->uart4_tx, pins->uart4_rx);
+#endif
     ESP_LOGI(TAG, "================================================");
 
     // 2. 启动板载状态灯 (GPIO8)
@@ -50,8 +56,11 @@ void app_main(void)
     // 4. 启动低延迟 Wi-Fi 连接
     ESP_ERROR_CHECK(wifi_manager_init());
 
-    // 5. 启动双路高速无线串口桥接（串口1=8080, 串口2=8081）
+    // 5. 启动多路无线串口桥接（C3: 2路 8080/8081; S3: 4路 8080..8083）
     ESP_ERROR_CHECK(uart_bridge_init(UART_TCP_PORT, UART2_TCP_PORT));
+
+    // 5.5 ESP32-S3 启动原生 USB 复合设备（CMSIS-DAP v2 WinUSB + CDC UART1）
+    ESP_ERROR_CHECK(usb_dap_init());
 
     // 6. 启动 elaphureLink 无线 DAPLink 服务（端口 3240）
     ESP_ERROR_CHECK(elaphure_server_init(DAP_TCP_PORT));

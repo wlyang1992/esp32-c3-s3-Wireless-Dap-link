@@ -3,13 +3,57 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#if STATUS_LED_IS_WS2812
+#include "driver/rmt_tx.h"
+#include <string.h>
+
+static rmt_channel_handle_t s_led_chan = NULL;
+static rmt_encoder_handle_t s_led_enc = NULL;
+
+static void ws2812_set_rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+    if (!s_led_chan || !s_led_enc) return;
+    uint8_t grb[3] = { g, r, b };
+    rmt_transmit_config_t tx_cfg = { .loop_count = 0 };
+    if (rmt_transmit(s_led_chan, s_led_enc, grb, sizeof(grb), &tx_cfg) == ESP_OK) {
+        rmt_tx_wait_all_done(s_led_chan, pdMS_TO_TICKS(50));
+    }
+}
+
+static void ws2812_init(void)
+{
+    rmt_tx_channel_config_t chan_cfg = {
+        .gpio_num = PIN_STATUS_LED,
+        .clk_src = RMT_CLK_SRC_DEFAULT,
+        .resolution_hz = 10 * 1000 * 1000, // 10 MHz (100 ns/tick)
+        .mem_block_symbols = 64,
+        .trans_queue_depth = 2,
+    };
+    if (rmt_new_tx_channel(&chan_cfg, &s_led_chan) != ESP_OK) return;
+
+    rmt_bytes_encoder_config_t enc_cfg = {
+        .bit0 = { .level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9 }, // 0.3us H, 0.9us L
+        .bit1 = { .level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3 }, // 0.9us H, 0.3us L
+        .flags.msb_first = 1,
+    };
+    if (rmt_new_bytes_encoder(&enc_cfg, &s_led_enc) != ESP_OK) return;
+    rmt_enable(s_led_chan);
+    ws2812_set_rgb(0, 0, 0);
+}
+#endif
+
 static volatile led_state_t s_current_state = LED_STATE_OFF;
 static volatile bool s_offline_override = false;
 
-static void led_set_raw(bool on)
+static void led_set_color(uint8_t r, uint8_t g, uint8_t b)
 {
+#if STATUS_LED_IS_WS2812
+    ws2812_set_rgb(r, g, b);
+#else
+    bool on = (r || g || b);
     int level = on ? STATUS_LED_ACTIVE_LEVEL : !STATUS_LED_ACTIVE_LEVEL;
     gpio_set_level(PIN_STATUS_LED, level);
+#endif
 }
 
 static void led_task(void *arg)
@@ -18,26 +62,27 @@ static void led_task(void *arg)
     while (1) {
         switch (s_current_state) {
         case LED_STATE_OFF:
-            led_set_raw(false);
+            led_set_color(0, 0, 0);
             vTaskDelay(pdMS_TO_TICKS(100));
             break;
         case LED_STATE_CONNECTING:
             toggle = !toggle;
-            led_set_raw(toggle);
+            if (toggle) led_set_color(28, 16, 0); else led_set_color(0, 0, 0);
             vTaskDelay(pdMS_TO_TICKS(300));
             break;
         case LED_STATE_CONNECTED:
-            led_set_raw(true);
+            if (s_offline_override) led_set_color(0, 32, 0);  // 离线烧录成功：绿色常亮
+            else                    led_set_color(0, 14, 32); // Wi-Fi 就绪：蓝色常亮
             vTaskDelay(pdMS_TO_TICKS(100));
             break;
         case LED_STATE_ACTIVE:
             toggle = !toggle;
-            led_set_raw(toggle);
+            if (toggle) led_set_color(18, 0, 32); else led_set_color(0, 0, 0);
             vTaskDelay(pdMS_TO_TICKS(60));
             break;
         case LED_STATE_OFFLINE_FLASH:
             toggle = !toggle;
-            led_set_raw(toggle);
+            if (toggle) led_set_color(0, 28, 28); else led_set_color(0, 0, 0);
             vTaskDelay(pdMS_TO_TICKS(250));
             break;
         }
@@ -46,6 +91,9 @@ static void led_task(void *arg)
 
 void led_status_init(void)
 {
+#if STATUS_LED_IS_WS2812
+    ws2812_init();
+#else
     gpio_config_t io_conf = {
         .pin_bit_mask = (1ULL << PIN_STATUS_LED),
         .mode = GPIO_MODE_OUTPUT,
@@ -54,16 +102,15 @@ void led_status_init(void)
         .intr_type = GPIO_INTR_DISABLE,
     };
     gpio_config(&io_conf);
-    led_set_raw(false);
-
-    // 最低优先级任务，绝不抢占 SWD 和串口资源
-    xTaskCreate(led_task, "led_task", 2048, NULL, 1, NULL);
+    led_set_color(0, 0, 0);
+#endif
+    xTaskCreate(led_task, "led_task", 2560, NULL, 1, NULL);
 }
 
 void led_status_set(led_state_t state)
 {
     if (s_offline_override) {
-        return; // 脱机烧录进行中或刚出结果，不被后台 Wi-Fi 重连事件覆盖灯效
+        return;
     }
     s_current_state = state;
 }

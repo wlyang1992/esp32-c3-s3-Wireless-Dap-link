@@ -1,30 +1,40 @@
 #pragma once
 
 #include <stdint.h>
+#include <stddef.h>
 #include "esp_err.h"
+#include "board_pins.h"
 
-// 出厂默认串口波特率（支持网页/托盘实时修改并保存到 NVS 掉电记忆，最高 1500000+）
 #define UART_BRIDGE_DEFAULT_BAUDRATE    921600
-#define UART_BRIDGE_CH_COUNT            2
+#define UART_BRIDGE_CH_COUNT            BOARD_UART_COUNT
+
+typedef void (*uart_usb_rx_cb_t)(int ch_idx, const uint8_t *data, size_t len);
 
 /**
- * @brief 初始化两路独立硬件串口 (UART1->port1, UART0->port2) 并启动 TCP 透传服务
- * @param port1 第 1 路串口 TCP 端口 (如 8080)
- * @param port2 第 2 路串口 TCP 端口 (如 8081)
+ * @brief 初始化所有无线串口通道 (C3: 2路 8080/8081; S3: 4路 8080/8081/8082/8083)
  */
 esp_err_t uart_bridge_init(uint16_t port1, uint16_t port2);
 
 /**
- * @brief 动态修改指定通道串口波特率并保存到 NVS (ch: 0=串口1, 1=串口2)
+ * @brief 动态修改指定通道串口波特率并保存到 NVS (ch: 0..UART_BRIDGE_CH_COUNT-1)
  */
 esp_err_t uart_bridge_set_baudrate_ch(int ch, uint32_t baudrate);
 
 /**
- * @brief 获取指定通道当前波特率 (ch: 0=串口1, 1=串口2)
+ * @brief 获取指定通道当前波特率
  */
 uint32_t uart_bridge_get_baudrate_ch(int ch);
 
-// 兼容旧接口（默认操作串口 1）
+/**
+ * @brief USB CDC 收到 PC 下发数据时调用，直接写入目标串口 (ch: 0 或 1)
+ */
+void uart_bridge_usb_tx_from_pc(int ch_idx, const uint8_t *data, size_t len);
+
+/**
+ * @brief 注册 USB CDC 上行回调（目标串口收到数据时同时发往 USB CDC 与 TCP）
+ */
+void uart_bridge_set_usb_rx_cb(uart_usb_rx_cb_t cb);
+
 static inline esp_err_t uart_bridge_set_baudrate(uint32_t baudrate) {
     return uart_bridge_set_baudrate_ch(0, baudrate);
 }

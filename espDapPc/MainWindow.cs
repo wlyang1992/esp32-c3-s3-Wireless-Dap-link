@@ -26,6 +26,8 @@ namespace C3DAPLinkTray
         private Ellipse _statusDot;
         private TextBlock _lblHeaderStatus;
         private TextBlock _lblHeaderIp;
+        private Border _usbBadge;
+        private TextBlock _lblUsbStatus;
         private TextBlock _lblConnFeedback;
 
         // Sidebar buttons
@@ -66,6 +68,11 @@ namespace C3DAPLinkTray
         private Button _btnToggleGdb;
         private ComboBox _cmbBaud1;
         private ComboBox _cmbBaud2;
+        private ComboBox _cmbBaud3;
+        private ComboBox _cmbBaud4;
+        private StackPanel _u3Row;
+        private StackPanel _u4Row;
+        private TextBlock _lblUartTitle;
         private ListBox _lstLanDevices;
         private TextBlock _lblScanStatus;
         private List<string[]> _scannedDevices = new List<string[]>();
@@ -74,6 +81,7 @@ namespace C3DAPLinkTray
         private ComboBox _cmbPack;
         private ComboBox _cmbTarget;
         private ComboBox _cmbSwdFreq;
+        private ComboBox _cmbTransport;
         private TextBlock _lblPackInfo;
         private Button _btnTabFlash;
         private Button _btnTabRead;
@@ -103,9 +111,12 @@ namespace C3DAPLinkTray
         private bool _suppressFlashEvents = true;
 
         // Pins controls
-        private ComboBox[] _pinCombos = new ComboBox[7];
+        private ComboBox[] _pinCombos = new ComboBox[11];
+        private StackPanel[] _pinRows = new StackPanel[11];
         private TextBlock _lblPinStatus;
-        private readonly int[] _safeGpios = { 0, 1, 2, 3, 4, 5, 6, 7, 10, 20, 21 };
+        private readonly int[] _safeGpiosC3 = { 0, 1, 2, 3, 4, 5, 6, 7, 10, 20, 21 };
+        private readonly int[] _safeGpiosS3 = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47 };
+        private bool _pinsAreS3 = false;
 
         // Settings controls
         private ComboBox _cmbLang;
@@ -657,7 +668,7 @@ namespace C3DAPLinkTray
             titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var titleLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
-            var lblTitle = new TextBlock { Text = "ESP32-C3 Wireless DAPLink", Foreground = Hex("#F8FAFC"), FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var lblTitle = new TextBlock { Text = "ESP32-C3 / S3 Wireless DAPLink", Foreground = Hex("#F8FAFC"), FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
 
             _statusBadge = new Border
             {
@@ -666,7 +677,7 @@ namespace C3DAPLinkTray
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(11),
                 Padding = new Thickness(10, 3, 10, 3),
-                Margin = new Thickness(14, 0, 0, 0),
+                Margin = new Thickness(12, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
             var badgeStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -678,8 +689,23 @@ namespace C3DAPLinkTray
             badgeStack.Children.Add(_lblHeaderIp);
             _statusBadge.Child = badgeStack;
 
+            _usbBadge = new Border
+            {
+                Background = Hex("#1E1B4B"),
+                BorderBrush = Hex("#818CF8"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(10, 3, 10, 3),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed
+            };
+            _lblUsbStatus = new TextBlock { Text = "🔌 USB S3", Foreground = Hex("#C7D2FE"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            _usbBadge.Child = _lblUsbStatus;
+
             titleLeft.Children.Add(lblTitle);
             titleLeft.Children.Add(_statusBadge);
+            titleLeft.Children.Add(_usbBadge);
             titleGrid.Children.Add(titleLeft);
 
             var titleBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
@@ -870,15 +896,17 @@ namespace C3DAPLinkTray
             cardConn.Child = connStack;
             stack.Children.Add(cardConn);
 
-            // Card 2: Dual UART Baudrate
+            // Card 2: Multi-Channel UART Baudrate (2-CH on C3, 4-CH on S3)
             var cardUart = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
             var uartStack = new StackPanel();
-            uartStack.Children.Add(BindT(MakeSectionTitle(""), "sec_uart"));
+            _lblUartTitle = BindT(MakeSectionTitle(""), "sec_uart");
+            uartStack.Children.Add(_lblUartTitle);
             int[] bauds = { 9600, 19200, 38400, 57600, 115200, 230400, 460800, 500000, 921600, 1000000, 1500000, 2000000, 2500000 };
+            int[] baudsRmt = { 9600, 19200, 38400, 57600, 115200 };
 
-            var u1Row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8) };
-            u1Row.Children.Add(new TextBlock { Text = "UART 1 (TCP :8080)", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center, Width = 145 });
-            _cmbBaud1 = new ComboBox { Width = 140, IsEditable = true };
+            var u1Row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 6) };
+            u1Row.Children.Add(new TextBlock { Text = "UART 1 (TCP :8080)", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center, Width = 155 });
+            _cmbBaud1 = new ComboBox { Width = 135, IsEditable = true };
             foreach (int b in bauds) _cmbBaud1.Items.Add(b.ToString());
             _cmbBaud1.Text = "921600";
             var btnB1 = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_apply");
@@ -887,9 +915,9 @@ namespace C3DAPLinkTray
             u1Row.Children.Add(btnB1);
             uartStack.Children.Add(u1Row);
 
-            var u2Row = new StackPanel { Orientation = Orientation.Horizontal };
-            u2Row.Children.Add(new TextBlock { Text = "UART 2 (TCP :8081)", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center, Width = 145 });
-            _cmbBaud2 = new ComboBox { Width = 140, IsEditable = true };
+            var u2Row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            u2Row.Children.Add(new TextBlock { Text = "UART 2 (TCP :8081)", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center, Width = 155 });
+            _cmbBaud2 = new ComboBox { Width = 135, IsEditable = true };
             foreach (int b in bauds) _cmbBaud2.Items.Add(b.ToString());
             _cmbBaud2.Text = "921600";
             var btnB2 = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_apply");
@@ -897,6 +925,28 @@ namespace C3DAPLinkTray
             u2Row.Children.Add(_cmbBaud2);
             u2Row.Children.Add(btnB2);
             uartStack.Children.Add(u2Row);
+
+            _u3Row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
+            _u3Row.Children.Add(new TextBlock { Text = "UART 3 (TCP :8082)", Foreground = Hex("#38BDF8"), VerticalAlignment = VerticalAlignment.Center, Width = 155 });
+            _cmbBaud3 = new ComboBox { Width = 135, IsEditable = true };
+            foreach (int b in bauds) _cmbBaud3.Items.Add(b.ToString());
+            _cmbBaud3.Text = "921600";
+            var btnB3 = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_apply");
+            btnB3.Click += (s, e) => { int v; if (int.TryParse(_cmbBaud3.Text.Trim(), out v)) _app.SetBaudrate(3, v); };
+            _u3Row.Children.Add(_cmbBaud3);
+            _u3Row.Children.Add(btnB3);
+            uartStack.Children.Add(_u3Row);
+
+            _u4Row = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+            _u4Row.Children.Add(new TextBlock { Text = "UART 4 RMT (:8083)", Foreground = Hex("#A78BFA"), VerticalAlignment = VerticalAlignment.Center, Width = 155 });
+            _cmbBaud4 = new ComboBox { Width = 135, IsEditable = true };
+            foreach (int b in baudsRmt) _cmbBaud4.Items.Add(b.ToString());
+            _cmbBaud4.Text = "115200";
+            var btnB4 = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_apply");
+            btnB4.Click += (s, e) => { int v; if (int.TryParse(_cmbBaud4.Text.Trim(), out v)) _app.SetBaudrate(4, v); };
+            _u4Row.Children.Add(_cmbBaud4);
+            _u4Row.Children.Add(btnB4);
+            uartStack.Children.Add(_u4Row);
 
             cardUart.Child = uartStack;
             stack.Children.Add(cardUart);
@@ -930,7 +980,8 @@ namespace C3DAPLinkTray
                 if (idx >= 0 && idx < _scannedDevices.Count)
                 {
                     var d = _scannedDevices[idx];
-                    string alias = "C3-" + d[1];
+                    bool isS3 = (d.Length >= 4 && string.Equals(d[3], "esp32s3", StringComparison.OrdinalIgnoreCase));
+                    string alias = (isS3 ? "S3-" : "C3-") + d[1];
                     _app.AddOrUpdateDevice(alias, d[0], d[1]);
                     _lblScanStatus.Text = string.Format("Connecting to {0} ({1})...", alias, d[0]);
                     ConnectAndProbeDevice(alias, d[0]);
@@ -955,7 +1006,8 @@ namespace C3DAPLinkTray
                             foreach (var d in found)
                             {
                                 _scannedDevices.Add(d);
-                                _lstLanDevices.Items.Add(string.Format("{0,-16} | ID: {1} | Wi-Fi: {2}", d[0], d[1], d[2]));
+                                string chipTag = (d.Length >= 4 && string.Equals(d[3], "esp32s3", StringComparison.OrdinalIgnoreCase)) ? "ESP32-S3" : "ESP32-C3";
+                                _lstLanDevices.Items.Add(string.Format("[{0}] {1,-15} | ID: {2} | Wi-Fi: {3}", chipTag, d[0], d[1], d[2]));
                             }
                         }
                         btnScan.IsEnabled = true;
@@ -966,7 +1018,8 @@ namespace C3DAPLinkTray
             cardLan.Child = lanStack;
             stack.Children.Add(cardLan);
 
-            g.Children.Add(stack);
+            var svDash = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = stack };
+            g.Children.Add(svDash);
             return g;
         }
 
@@ -997,24 +1050,35 @@ namespace C3DAPLinkTray
 
             var r2 = new Grid();
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
             r2.Children.Add(BindT(new TextBlock { Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center }, "lbl_mcu"));
             _cmbTarget = new ComboBox { IsEditable = true };
             Grid.SetColumn(_cmbTarget, 1);
-            _lblPackInfo = new TextBlock { Foreground = Hex("#60A5FA"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0), FontSize = 12 };
+            _lblPackInfo = new TextBlock { Foreground = Hex("#60A5FA"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0), FontSize = 11.5 };
             Grid.SetColumn(_lblPackInfo, 2);
-            var lblSwdClk = new TextBlock { Text = "SWD:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
-            Grid.SetColumn(lblSwdClk, 3);
+            var lblLink = new TextBlock { Text = "Link:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
+            Grid.SetColumn(lblLink, 3);
+            _cmbTransport = new ComboBox { Margin = new Thickness(0, 0, 8, 0) };
+            _cmbTransport.Items.Add("Wi-Fi");
+            _cmbTransport.Items.Add("USB S3");
+            _cmbTransport.SelectedIndex = 0;
+            Grid.SetColumn(_cmbTransport, 4);
+            var lblSwdClk = new TextBlock { Text = "SWD:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
+            Grid.SetColumn(lblSwdClk, 5);
             _cmbSwdFreq = new ComboBox();
             foreach (int f in _swdFreqVals) _cmbSwdFreq.Items.Add((f / 1000000) + " MHz");
             _cmbSwdFreq.SelectedIndex = 2; // 10 MHz default
             _cmbSwdFreq.SelectionChanged += (s, e) => SaveFlashUiState();
-            Grid.SetColumn(_cmbSwdFreq, 4);
+            Grid.SetColumn(_cmbSwdFreq, 6);
             r2.Children.Add(_cmbTarget);
             r2.Children.Add(_lblPackInfo);
+            r2.Children.Add(lblLink);
+            r2.Children.Add(_cmbTransport);
             r2.Children.Add(lblSwdClk);
             r2.Children.Add(_cmbSwdFreq);
             mcuStack.Children.Add(r2);
@@ -1566,27 +1630,37 @@ namespace C3DAPLinkTray
             var card = new Border { Style = (Style)Resources["CardStyle"], VerticalAlignment = VerticalAlignment.Top };
             var stack = new StackPanel();
             stack.Children.Add(BindT(MakeSectionTitle(""), "sec_pins"));
-            _lblPinStatus = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(0, 6, 0, 12) }, "pin_hint");
+            _lblPinStatus = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(0, 6, 0, 10) }, "pin_hint");
             stack.Children.Add(_lblPinStatus);
 
             string[] labels = {
                 "UART 1 TX (Port 8080):", "UART 1 RX (Port 8080):",
                 "SWD nRESET:", "SWD SWCLK:", "SWD SWDIO:",
-                "UART 2 TX (Port 8081):", "UART 2 RX (Port 8081):"
+                "UART 2 TX (Port 8081):", "UART 2 RX (Port 8081):",
+                "UART 3 TX (Port 8082):", "UART 3 RX (Port 8082):",
+                "UART 4 RMT TX (:8083):", "UART 4 RMT RX (:8083):"
             };
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < 11; i++)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-                row.Children.Add(new TextBlock { Text = labels[i], Foreground = Hex("#E2E8F0"), Width = 175, VerticalAlignment = VerticalAlignment.Center });
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+                row.Children.Add(new TextBlock
+                {
+                    Text = labels[i],
+                    Foreground = (i >= 7) ? Hex("#38BDF8") : Hex("#E2E8F0"),
+                    Width = 185,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
                 var cb = new ComboBox { Width = 140 };
-                foreach (int gpio in _safeGpios) cb.Items.Add("GPIO " + gpio);
+                foreach (int gpio in _safeGpiosC3) cb.Items.Add("GPIO " + gpio);
                 cb.SelectedIndex = 0;
                 _pinCombos[i] = cb;
+                _pinRows[i] = row;
+                if (i >= 7) row.Visibility = Visibility.Collapsed;
                 row.Children.Add(cb);
                 stack.Children.Add(row);
             }
 
-            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
             var btnReload = BindB(new Button { Style = (Style)Resources["SecondaryBtn"] }, "btn_reload");
             btnReload.Click += (s, e) => LoadPinsFromDeviceAsync();
             var btnSavePins = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_savepins");
@@ -1596,7 +1670,8 @@ namespace C3DAPLinkTray
             stack.Children.Add(btnRow);
 
             card.Child = stack;
-            g.Children.Add(card);
+            var svPins = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = card };
+            g.Children.Add(svPins);
             return g;
         }
 
@@ -1695,7 +1770,8 @@ namespace C3DAPLinkTray
             cardKeil.Child = keilStack;
             stack.Children.Add(cardKeil);
 
-            g.Children.Add(stack);
+            var svDash = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = stack };
+            g.Children.Add(svDash);
             return g;
         }
 
@@ -1776,7 +1852,57 @@ namespace C3DAPLinkTray
 
         public void UpdateHeaderStatus(bool connected, string text, string ip)
         {
-            SetBadgeVisual(connected ? 2 : 0, text, ip);
+            string chipTag = _app.IsS3 ? "[S3] " : "[C3] ";
+            SetBadgeVisual(connected ? 2 : 0, (connected ? chipTag : "") + text, ip);
+        }
+
+        public void UpdateChipCapabilities(string chip, int uartCount)
+        {
+            bool isS3 = string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) || uartCount >= 4;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_u3Row != null) _u3Row.Visibility = isS3 ? Visibility.Visible : Visibility.Collapsed;
+                if (_u4Row != null) _u4Row.Visibility = isS3 ? Visibility.Visible : Visibility.Collapsed;
+                if (_lblUartTitle != null)
+                {
+                    _lblUartTitle.Text = isS3
+                        ? (I18n.CurrentLang == "zh" ? "四路无线串口 — ESP32-S3（UART1-3 最高 2.5M / UART4 RMT 115200）" : "Quad Wireless UART — ESP32-S3 (UART1-3 2.5 Mbps / UART4 RMT 115200)")
+                        : UT("sec_uart");
+                }
+                ConfigurePinsUiForChip(isS3);
+            }));
+        }
+
+        public void UpdateUsbState(bool present, string comPort)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_usbBadge != null)
+                {
+                    _usbBadge.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
+                    _lblUsbStatus.Text = string.IsNullOrEmpty(comPort)
+                        ? "🔌 USB S3 CMSIS-DAP"
+                        : ("🔌 USB S3 (" + comPort + ")");
+                }
+            }));
+        }
+
+        private void ConfigurePinsUiForChip(bool isS3)
+        {
+            if (_pinsAreS3 == isS3 && _pinCombos[0] != null && _pinCombos[0].Items.Count > 0) return;
+            _pinsAreS3 = isS3;
+            int[] pool = isS3 ? _safeGpiosS3 : _safeGpiosC3;
+            for (int i = 0; i < 11; i++)
+            {
+                if (_pinRows[i] != null)
+                    _pinRows[i].Visibility = (i < 7 || isS3) ? Visibility.Visible : Visibility.Collapsed;
+                if (_pinCombos[i] != null)
+                {
+                    _pinCombos[i].Items.Clear();
+                    foreach (int gpio in pool) _pinCombos[i].Items.Add("GPIO " + gpio);
+                    _pinCombos[i].SelectedIndex = 0;
+                }
+            }
         }
 
         public void RefreshDeviceList()
@@ -1828,6 +1954,8 @@ namespace C3DAPLinkTray
 
             UpdateBaseAddrUi();
             UpdateModeButtons();
+            UpdateChipCapabilities(_app.DeviceChip, _app.DeviceUartCount);
+            UpdateUsbState(_app.UsbDapPresent, _app.UsbComPort);
 
             _suppressSettingEvents = false;
             _suppressFlashEvents = false;
@@ -2079,6 +2207,13 @@ namespace C3DAPLinkTray
             return "";
         }
 
+        private string GetLinkArg()
+        {
+            if (_cmbTransport != null && _cmbTransport.SelectedIndex == 1)
+                return "--usb";
+            return "--ip " + _app.DeviceIp;
+        }
+
         private void ExecuteFlash(string fw, string baseAddrStr, string banner)
         {
             SaveFlashUiState();
@@ -2100,9 +2235,9 @@ namespace C3DAPLinkTray
                 baseArg = string.Format(" --base-address 0x{0:X8}", addr);
             }
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" flash \"{1}\" --ip {2} -t {3} -f {4}{5}{6}",
-                script, fw, _app.DeviceIp, tgt, GetSelectedSwdFreq(), baseArg, GetPackArg());
-            RunPyocdAction(pyArgs, banner, true);
+            string pyArgs = string.Format("-u \"{0}\" flash \"{1}\" {2} -t {3} -f {4}{5}{6}",
+                script, fw, GetLinkArg(), tgt, GetSelectedSwdFreq(), baseArg, GetPackArg());
+            RunPyocdAction(pyArgs, banner, _cmbTransport == null || _cmbTransport.SelectedIndex == 0);
         }
 
         private void ExecuteChipErase()
@@ -2112,9 +2247,9 @@ namespace C3DAPLinkTray
                 return;
             string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "stm32h743xx" : _cmbTarget.Text.Trim();
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" erase --ip {1} -t {2} -f {3}{4}",
-                script, _app.DeviceIp, tgt, GetSelectedSwdFreq(), GetPackArg());
-            RunPyocdAction(pyArgs, "CHIP ERASE", true);
+            string pyArgs = string.Format("-u \"{0}\" erase {1} -t {2} -f {3}{4}",
+                script, GetLinkArg(), tgt, GetSelectedSwdFreq(), GetPackArg());
+            RunPyocdAction(pyArgs, "CHIP ERASE", _cmbTransport == null || _cmbTransport.SelectedIndex == 0);
         }
 
         private void ExecuteLockRdp()
@@ -2124,9 +2259,9 @@ namespace C3DAPLinkTray
                 return;
             string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "stm32h743xx" : _cmbTarget.Text.Trim();
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" lock --ip {1} -t {2} -f {3}{4}",
-                script, _app.DeviceIp, tgt, GetSelectedSwdFreq(), GetPackArg());
-            RunPyocdAction(pyArgs, "LOCK RDP", true);
+            string pyArgs = string.Format("-u \"{0}\" lock {1} -t {2} -f {3}{4}",
+                script, GetLinkArg(), tgt, GetSelectedSwdFreq(), GetPackArg());
+            RunPyocdAction(pyArgs, "LOCK RDP", _cmbTransport == null || _cmbTransport.SelectedIndex == 0);
         }
 
         private void ExecuteUnlockRdp()
@@ -2136,9 +2271,9 @@ namespace C3DAPLinkTray
                 return;
             string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "stm32h743xx" : _cmbTarget.Text.Trim();
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" unlock --ip {1} -t {2} -f {3}{4}",
-                script, _app.DeviceIp, tgt, GetSelectedSwdFreq(), GetPackArg());
-            RunPyocdAction(pyArgs, "UNLOCK RDP", true);
+            string pyArgs = string.Format("-u \"{0}\" unlock {1} -t {2} -f {3}{4}",
+                script, GetLinkArg(), tgt, GetSelectedSwdFreq(), GetPackArg());
+            RunPyocdAction(pyArgs, "UNLOCK RDP", _cmbTransport == null || _cmbTransport.SelectedIndex == 0);
         }
 
         private void ExecuteReadFlash()
@@ -2163,9 +2298,9 @@ namespace C3DAPLinkTray
             }
             string tgt = string.IsNullOrWhiteSpace(_cmbTarget.Text) ? "cortex_m" : _cmbTarget.Text.Trim();
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" read \"{1}\" --ip {2} -t {3} -f {4} --addr 0x{5:X8} --size 0x{6:X}{7}",
-                script, outFile, _app.DeviceIp, tgt, GetSelectedSwdFreq(), startAddr, readSize, GetPackArg());
-            RunPyocdAction(pyArgs, "READ FLASH", true);
+            string pyArgs = string.Format("-u \"{0}\" read \"{1}\" {2} -t {3} -f {4} --addr 0x{5:X8} --size 0x{6:X}{7}",
+                script, outFile, GetLinkArg(), tgt, GetSelectedSwdFreq(), startAddr, readSize, GetPackArg());
+            RunPyocdAction(pyArgs, "READ FLASH", _cmbTransport == null || _cmbTransport.SelectedIndex == 0);
         }
 
         private void ExecuteConvert()
@@ -2201,8 +2336,9 @@ namespace C3DAPLinkTray
             Task.Run(() =>
             {
                 int[] vals;
+                string chip;
                 string err;
-                bool ok = _app.FetchPinsFromDevice(out vals, out err);
+                bool ok = _app.FetchPinsFromDevice(out vals, out chip, out err);
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!ok)
@@ -2210,23 +2346,29 @@ namespace C3DAPLinkTray
                         _lblPinStatus.Text = "Read failed: " + err;
                         return;
                     }
-                    for (int i = 0; i < 7; i++)
+                    bool isS3 = string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) && vals.Length >= 11;
+                    ConfigurePinsUiForChip(isS3);
+                    int[] pool = isS3 ? _safeGpiosS3 : _safeGpiosC3;
+                    int count = isS3 ? 11 : 7;
+                    for (int i = 0; i < count; i++)
                     {
-                        int idx = Array.IndexOf(_safeGpios, vals[i]);
+                        int idx = Array.IndexOf(pool, vals[i]);
                         if (idx >= 0) _pinCombos[i].SelectedIndex = idx;
                     }
-                    _lblPinStatus.Text = "Loaded live GPIO pins from " + _app.DeviceIp;
+                    _lblPinStatus.Text = string.Format("Loaded live {0} GPIO pins from {1}", isS3 ? "ESP32-S3 (11 pins)" : "ESP32-C3 (7 pins)", _app.DeviceIp);
                 }));
             });
         }
 
         private void SavePinsToDevice()
         {
-            int[] chosen = new int[7];
+            int count = _pinsAreS3 ? 11 : 7;
+            int[] pool = _pinsAreS3 ? _safeGpiosS3 : _safeGpiosC3;
+            int[] chosen = new int[count];
             var seen = new HashSet<int>();
-            for (int i = 0; i < 7; i++)
+            for (int i = 0; i < count; i++)
             {
-                int gpio = _safeGpios[_pinCombos[i].SelectedIndex];
+                int gpio = pool[_pinCombos[i].SelectedIndex];
                 if (!seen.Add(gpio))
                 {
                     MessageBox.Show("Pin conflict: GPIO " + gpio + " assigned to multiple functions!", "GPIO Pins", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -2234,14 +2376,15 @@ namespace C3DAPLinkTray
                 }
                 chosen[i] = gpio;
             }
-            _lblPinStatus.Text = "Saving pins & rebooting ESP32-C3...";
+            string chipName = _pinsAreS3 ? "ESP32-S3" : "ESP32-C3";
+            _lblPinStatus.Text = "Saving pins & rebooting " + chipName + "...";
             Task.Run(() =>
             {
                 string err;
                 bool ok = _app.SavePinsToDevice(chosen, out err);
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    _lblPinStatus.Text = ok ? "Saved! ESP32-C3 is rebooting with new pins..." : ("Save failed: " + err);
+                    _lblPinStatus.Text = ok ? ("Saved! " + chipName + " is rebooting with new pins...") : ("Save failed: " + err);
                 }));
             });
         }
