@@ -655,11 +655,14 @@ def flash_via_vendor_0x88(session, target, file_path: str, base_address=None, ch
 def open_session(args, connect_override=None) -> Session:
     cmd = getattr(args, "cmd", "")
     is_rdp_op = cmd in ("unlock", "lock")
+    is_usb = bool(getattr(args, "usb", False))
+    tgt_l = (args.target or "").lower()
+    disable_dbg_seq = any(k in tgt_l for k in ("stm32f1", "gd32f1", "apm32f1"))
     options = {
         "frequency": min(args.freq, 1000000) if is_rdp_op else args.freq,
         "connect_mode": connect_override or args.connect,
-        "cmsis_dap.limit_packets": False,
-        "pack.debug_sequences.enable": False,
+        "cmsis_dap.limit_packets": is_usb,
+        "pack.debug_sequences.enable": not disable_dbg_seq,
         "cache.enable_memory": True,
         "cache.enable_register": True,
         "cache.read_code_from_elf": True,

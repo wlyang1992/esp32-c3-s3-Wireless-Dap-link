@@ -224,13 +224,18 @@ static void usb_dap_task(void *arg)
         if (n == 0) continue;
 
         uint32_t resp_len = 0;
-        // USB Full-Speed Bulk 单包固定 64 字节，避免跨包重组问题
+        // USB Full-Speed Bulk 单包固定 64 字节、队列深度 1，避免 TinyUSB 流式 FIFO 粘包
         if (req_buf[0] == 0x00 && n >= 2 && req_buf[1] == 0xFF) {
             resp_buf[0] = 0x00;
             resp_buf[1] = 0x02;
             resp_buf[2] = 64;
             resp_buf[3] = 0x00;
             resp_len = 4;
+        } else if (req_buf[0] == 0x00 && n >= 2 && req_buf[1] == 0xFE) {
+            resp_buf[0] = 0x00;
+            resp_buf[1] = 0x01;
+            resp_buf[2] = 1;
+            resp_len = 3;
         } else {
             resp_len = dap_execute_command(req_buf, resp_buf);
             if (resp_len > 64) resp_len = 64;
