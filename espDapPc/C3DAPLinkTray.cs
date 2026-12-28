@@ -922,12 +922,17 @@ namespace C3DAPLinkTray
 
         internal bool SavePinsToDevice(int[] chosen, out string err)
         {
+            return SavePinsToWifiDevice(_deviceIp, chosen, out err);
+        }
+
+        internal bool SavePinsToWifiDevice(string ip, int[] chosen, out string err)
+        {
             err = null;
             try
             {
                 string url = string.Format(
                     "http://{0}/api/pins?u1tx={1}&u1rx={2}&nrst={3}&clk={4}&dio={5}&u2tx={6}&u2rx={7}",
-                    _deviceIp, chosen[0], chosen[1], chosen[2], chosen[3], chosen[4], chosen[5], chosen[6]);
+                    ip, chosen[0], chosen[1], chosen[2], chosen[3], chosen[4], chosen[5], chosen[6]);
                 if (chosen.Length >= 9)
                 {
                     url += string.Format("&u3tx={0}&u3rx={1}", chosen[7], chosen[8]);
@@ -942,7 +947,7 @@ namespace C3DAPLinkTray
                     string body = sr.ReadToEnd();
                     if (resp.StatusCode == HttpStatusCode.OK && body.IndexOf("ok", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        TriggerReconnect();
+                        if (string.Equals(ip, _deviceIp, StringComparison.OrdinalIgnoreCase)) TriggerReconnect();
                         return true;
                     }
                     err = string.IsNullOrEmpty(body) ? ("HTTP " + (int)resp.StatusCode) : body;
@@ -952,6 +957,60 @@ namespace C3DAPLinkTray
             catch (Exception ex)
             {
                 err = ex.Message;
+                return false;
+            }
+        }
+
+        internal bool FetchPinsFromUsb(string uid, out int[] vals, out string chip, out string errMsg)
+        {
+            vals = new int[9];
+            chip = "esp32s3";
+            errMsg = null;
+            try
+            {
+                string args = string.IsNullOrWhiteSpace(uid) ? "pins-get" : ("pins-get --uid " + uid);
+                var lines = RunPyocdHelper(args);
+                string json = string.Join("", lines);
+                if (string.IsNullOrWhiteSpace(json) || !json.Contains("\"ok\":true"))
+                {
+                    string e = ParseJsonStr(json, "err", "");
+                    errMsg = string.IsNullOrEmpty(e) ? "USB 0x8A failed (please update ESP32-S3 firmware)" : e;
+                    return false;
+                }
+                vals = new[] {
+                    ParseJsonInt(json, "u1tx", 13), ParseJsonInt(json, "u1rx", 12),
+                    ParseJsonInt(json, "nrst", 11), ParseJsonInt(json, "clk", 10), ParseJsonInt(json, "dio", 9),
+                    ParseJsonInt(json, "u2tx", 43), ParseJsonInt(json, "u2rx", 44),
+                    ParseJsonInt(json, "u3tx", 1),  ParseJsonInt(json, "u3rx", 2)
+                };
+                return true;
+            }
+            catch (Exception ex)
+            {
+                errMsg = ex.Message;
+                return false;
+            }
+        }
+
+        internal bool SavePinsToUsb(string uid, int[] chosen, out string errMsg)
+        {
+            errMsg = null;
+            try
+            {
+                string pinStr = string.Join(",", chosen);
+                string args = string.IsNullOrWhiteSpace(uid)
+                    ? ("pins-set --pins " + pinStr)
+                    : ("pins-set --uid " + uid + " --pins " + pinStr);
+                var lines = RunPyocdHelper(args);
+                string json = string.Join("", lines);
+                if (json.Contains("\"ok\":true")) return true;
+                string e = ParseJsonStr(json, "err", "");
+                errMsg = string.IsNullOrEmpty(e) ? "USB 0x8B failed (please update ESP32-S3 firmware)" : e;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                errMsg = ex.Message;
                 return false;
             }
         }
@@ -1963,12 +2022,17 @@ namespace C3DAPLinkTray
 
         internal bool FetchPinsFromDevice(out int[] vals, out string chip, out string errMsg)
         {
+            return FetchPinsFromWifiDevice(_deviceIp, out vals, out chip, out errMsg);
+        }
+
+        internal bool FetchPinsFromWifiDevice(string ip, out int[] vals, out string chip, out string errMsg)
+        {
             vals = new int[7];
             chip = "esp32c3";
             errMsg = null;
             try
             {
-                var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/pins", _deviceIp));
+                var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/pins", ip));
                 req.Method = "GET";
                 req.Timeout = 2000;
                 using (var resp = req.GetResponse())
@@ -1993,19 +2057,19 @@ namespace C3DAPLinkTray
                         int u3tx = ParseJsonInt(json, "u3tx", 1);
                         int u3rx = ParseJsonInt(json, "u3rx", 2);
                         vals = new[] { u1tx, u1rx, nrst, clk, dio, u2tx, u2rx, u3tx, u3rx };
-                        UpdateChipInfo("esp32s3", 3);
+                        if (string.Equals(ip, _deviceIp, StringComparison.OrdinalIgnoreCase)) UpdateChipInfo("esp32s3", 3);
                     }
                     else
                     {
                         vals = new[] { u1tx, u1rx, nrst, clk, dio, u2tx, u2rx };
-                        UpdateChipInfo("esp32c3", 2);
+                        if (string.Equals(ip, _deviceIp, StringComparison.OrdinalIgnoreCase)) UpdateChipInfo("esp32c3", 2);
                     }
                     return true;
                 }
             }
             catch (Exception ex)
             {
-                errMsg = I18n.T("pin_read_fail", _deviceIp, ex.Message);
+                errMsg = I18n.T("pin_read_fail", ip, ex.Message);
                 return false;
             }
         }

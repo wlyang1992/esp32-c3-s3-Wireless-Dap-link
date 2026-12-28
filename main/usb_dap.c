@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -15,6 +16,7 @@
 
 #include "cmsis_dap.h"
 #include "uart_bridge.h"
+#include "pin_config.h"
 
 static const char *TAG = "usb_dap";
 
@@ -208,6 +210,13 @@ static void on_uart_rx_for_usb(int ch_idx, const uint8_t *data, size_t len)
     tud_cdc_n_write_flush(0);
 }
 
+static void delayed_usb_reboot_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(450));
+    esp_restart();
+}
+
 static void usb_dap_task(void *arg)
 {
     (void)arg;
@@ -224,6 +233,7 @@ static void usb_dap_task(void *arg)
         if (n == 0) continue;
 
         uint32_t resp_len = 0;
+        bool trigger_reboot = false;
         // USB Full-Speed Bulk 单包固定 64 字节、队列深度 1，避免 TinyUSB 流式 FIFO 粘包
         if (req_buf[0] == 0x00 && n >= 2 && req_buf[1] == 0xFF) {
             resp_buf[0] = 0x00;
@@ -236,6 +246,43 @@ static void usb_dap_task(void *arg)
             resp_buf[1] = 0x01;
             resp_buf[2] = 1;
             resp_len = 3;
+        } else if (req_buf[0] == 0x8A) {
+            // Vendor 0x8A: 读取当前 S3 9 路 GPIO 管脚配置
+            const board_pin_cfg_t *p = pin_config_get();
+            resp_buf[0] = 0x8A;
+            resp_buf[1] = 0x00; // OK
+            resp_buf[2] = 3;    // chip_id: 3 = ESP32-S3
+            resp_buf[3] = 9;    // pin count
+            resp_buf[4] = (uint8_t)p->uart1_tx;
+            resp_buf[5] = (uint8_t)p->uart1_rx;
+            resp_buf[6] = (uint8_t)p->swd_nrst;
+            resp_buf[7] = (uint8_t)p->swd_clk;
+            resp_buf[8] = (uint8_t)p->swd_dio;
+            resp_buf[9] = (uint8_t)p->uart2_tx;
+            resp_buf[10] = (uint8_t)p->uart2_rx;
+            resp_buf[11] = (uint8_t)p->uart3_tx;
+            resp_buf[12] = (uint8_t)p->uart3_rx;
+            resp_len = 13;
+        } else if (req_buf[0] == 0x8B && n >= 11 && req_buf[1] >= 9) {
+            // Vendor 0x8B: 保存新 GPIO 管脚配置到 NVS 并重启生效
+            board_pin_cfg_t cfg = *pin_config_get();
+            cfg.uart1_tx = (gpio_num_t)req_buf[2];
+            cfg.uart1_rx = (gpio_num_t)req_buf[3];
+            cfg.swd_nrst = (gpio_num_t)req_buf[4];
+            cfg.swd_clk  = (gpio_num_t)req_buf[5];
+            cfg.swd_dio  = (gpio_num_t)req_buf[6];
+            cfg.uart2_tx = (gpio_num_t)req_buf[7];
+            cfg.uart2_rx = (gpio_num_t)req_buf[8];
+            cfg.uart3_tx = (gpio_num_t)req_buf[9];
+            cfg.uart3_rx = (gpio_num_t)req_buf[10];
+            resp_buf[0] = 0x8B;
+            if (pin_config_save(&cfg) == ESP_OK) {
+                resp_buf[1] = 0x00;
+                trigger_reboot = true;
+            } else {
+                resp_buf[1] = 0xFF;
+            }
+            resp_len = 2;
         } else {
             resp_len = dap_execute_command(req_buf, resp_buf);
             if (resp_len > 64) resp_len = 64;
@@ -252,6 +299,9 @@ static void usb_dap_task(void *arg)
                 }
             }
             tud_vendor_flush();
+        }
+        if (trigger_reboot) {
+            xTaskCreate(delayed_usb_reboot_task, "usb_reboot", 2048, NULL, 3, NULL);
         }
     }
 }

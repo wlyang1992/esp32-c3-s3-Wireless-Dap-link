@@ -800,7 +800,68 @@ def main():
     p_uo.add_argument("--no-reset", action="store_true", help="Do not reset target after offline flashing")
     p_uo.add_argument("--lock-rdp", action="store_true", help="Enable RDP Level 1 read-out protection after offline flashing")
 
+    p_pg = sub.add_parser("pins-get", help="Read live GPIO pin mapping over native USB CMSIS-DAP (ESP32-S3)")
+    p_pg.add_argument("--uid", default="", help="Optional USB serial number")
+
+    p_ps = sub.add_parser("pins-set", help="Save GPIO pin mapping & reboot ESP32-S3 over native USB CMSIS-DAP")
+    p_ps.add_argument("--uid", default="", help="Optional USB serial number")
+    p_ps.add_argument("--pins", required=True, help="Comma-separated 9 GPIOs: u1tx,u1rx,nrst,clk,dio,u2tx,u2rx,u3tx,u3rx")
+
     args = parser.parse_args()
+
+    if args.cmd in ("pins-get", "pins-set"):
+        from pyocd.core.helpers import ConnectHelper
+        probes = ConnectHelper.get_all_connected_probes(blocking=False)
+        if not probes:
+            print('{"ok":false,"err":"No USB CMSIS-DAP probe found"}', flush=True)
+            sys.exit(1)
+        uid_f = (args.uid or "").strip().upper()
+        chosen = None
+        if uid_f:
+            for p in probes:
+                if uid_f in (getattr(p, "unique_id", "") or "").upper():
+                    chosen = p
+                    break
+        if chosen is None:
+            for p in probes:
+                if "ESP32-S3" in (getattr(p, "description", "") or "").upper():
+                    chosen = p
+                    break
+        if chosen is None:
+            chosen = probes[0]
+
+        iface = chosen._link._interface
+        iface.open()
+        try:
+            if args.cmd == "pins-get":
+                iface.write([0x8A])
+                resp = iface.read()
+                if not resp or len(resp) < 13 or resp[0] != 0x8A or resp[1] != 0x00:
+                    print('{"ok":false,"err":"USB device rejected 0x8A (please flash latest S3 v2.0 firmware)"}', flush=True)
+                    sys.exit(2)
+                print(
+                    f'{{"ok":true,"chip":"esp32s3","u1tx":{resp[4]},"u1rx":{resp[5]},'
+                    f'"nrst":{resp[6]},"clk":{resp[7]},"dio":{resp[8]},'
+                    f'"u2tx":{resp[9]},"u2rx":{resp[10]},"u3tx":{resp[11]},"u3rx":{resp[12]}}}',
+                    flush=True,
+                )
+            else:
+                parts = [int(x.strip()) for x in args.pins.split(",")]
+                if len(parts) < 9:
+                    print('{"ok":false,"err":"Expected 9 GPIO numbers"}', flush=True)
+                    sys.exit(1)
+                iface.write([0x8B, 9] + parts[:9])
+                resp = iface.read()
+                if not resp or len(resp) < 2 or resp[0] != 0x8B or resp[1] != 0x00:
+                    print('{"ok":false,"err":"Device rejected pin config (invalid or duplicate GPIO)"}', flush=True)
+                    sys.exit(2)
+                print('{"ok":true}', flush=True)
+        finally:
+            try:
+                iface.close()
+            except Exception:
+                pass
+        return
 
     if args.cmd == "convert":
         from intelhex import IntelHex

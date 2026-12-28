@@ -112,6 +112,9 @@ namespace C3DAPLinkTray
         private bool _suppressFlashEvents = true;
 
         // Pins controls
+        private ComboBox _cmbPinDevice;
+        private List<Tuple<bool, string, string>> _pinDeviceTargets = new List<Tuple<bool, string, string>>(); // (isUsb, idOrIp, label)
+        private bool _suppressPinDevEvents = false;
         private ComboBox[] _pinCombos = new ComboBox[9];
         private StackPanel[] _pinRows = new StackPanel[9];
         private TextBlock _lblPinStatus;
@@ -155,8 +158,8 @@ namespace C3DAPLinkTray
                 { "btn_erase", "Chip Erase" },
                 { "erase_confirm", "Execute FULL CHIP ERASE on the target MCU?\n\nWARNING: All Flash banks including Bootloader at 0x08000000 will be erased!\n\nContinue?" },
                 { "unlock_confirm", "Unlock STM32H7 Read-Out Protection (RDP Level 1 -> Level 0)?\n\nWARNING: This triggers a hardware FULL CHIP MASS ERASE!\nAll Flash contents including the Bootloader at 0x08000000 will be wiped.\n\nContinue?" },
-                { "sec_pins", "Live ESP32-C3 SuperMini GPIO Remapping (NVS Persistent)" }, { "pin_hint", "Click Reload to fetch active pins from ESP32-C3." },
-                { "btn_reload", "Reload from C3" }, { "btn_savepins", "Save & Reboot C3" },
+                { "sec_pins", "ESP32-C3 / S3 GPIO Remapping (USB & Wi-Fi Multi-Device, NVS Persistent)" }, { "pin_hint", "Select a USB or Wi-Fi device and click Reload." },
+                { "btn_reload", "Reload Pins" }, { "btn_savepins", "Save & Reboot" },
                 { "sec_gen", "General & Performance" }, { "lbl_lang", "UI Language:" },
                 { "chk_auto", "Start silently in system tray with Windows" }, { "chk_vendor", "Enable FlashOS Fast Mode (0x88 Vendor Acceleration for Keil)" },
                 { "sec_keil", "Keil MDK Integration (Inherit Packs & Patched Driver)" }, { "lbl_kdir", "Keil Root Dir:" },
@@ -186,8 +189,8 @@ namespace C3DAPLinkTray
                 { "btn_erase", "全片擦除" },
                 { "erase_confirm", "确定要执行全片擦除（Chip Erase）吗？\n\n警告：芯片所有 Flash Bank（包含 0x08000000 处的 Bootloader）都将被彻底清空！\n\n是否继续？" },
                 { "unlock_confirm", "确定要解除 STM32H7 读保护（RDP Level 1 → Level 0）吗？\n\n警告：芯片硬件将执行全片擦除（Mass Erase）！\n0x08000000 处的 Bootloader 及内部 Flash 所有数据都将被清空。\n\n请确认已备好 Bootloader 固件后再继续。" },
-                { "sec_pins", "ESP32-C3 SuperMini 硬件管脚动态重映射（NVS 掉电保存）" }, { "pin_hint", "点击重新读取从 C3 获取当前生效的管脚配置。" },
-                { "btn_reload", "从 C3 读取" }, { "btn_savepins", "保存并重启 C3" },
+                { "sec_pins", "ESP32-C3 / S3 硬件管脚动态重映射（支持 USB / Wi-Fi 多设备，NVS 掉电保存）" }, { "pin_hint", "选择要配置的 USB 或 Wi-Fi 设备后读取当前生效管脚。" },
+                { "btn_reload", "读取管脚" }, { "btn_savepins", "保存并重启" },
                 { "sec_gen", "常规与性能设置" }, { "lbl_lang", "界面语言:" },
                 { "chk_auto", "随 Windows 开机自动在托盘静默运行" }, { "chk_vendor", "开启 FlashOS 无线高速烧录加速 (Keil 0x88 协议)" },
                 { "sec_keil", "Keil MDK 集成（自动继承芯片包 & 一键安装修复驱动）" }, { "lbl_kdir", "Keil 根目录:" },
@@ -747,7 +750,7 @@ namespace C3DAPLinkTray
             _navDashboard = BindB(MakeNavBtn("", () => ShowPage(0)), "nav_dash");
             _navFlash = BindB(MakeNavBtn("", () => ShowPage(1)), "nav_flash");
             _navOffline = BindB(MakeNavBtn("", () => { ShowPage(4); RefreshOfflineInfoAsync(); }), "nav_off");
-            _navPins = BindB(MakeNavBtn("", () => { ShowPage(2); LoadPinsFromDeviceAsync(); }), "nav_pins");
+            _navPins = BindB(MakeNavBtn("", () => { ShowPage(2); RefreshPinDeviceList(true); LoadPinsFromDeviceAsync(); }), "nav_pins");
             _navSettings = BindB(MakeNavBtn("", () => ShowPage(3)), "nav_set");
             sideStack.Children.Add(_navDashboard);
             sideStack.Children.Add(_navFlash);
@@ -1666,7 +1669,26 @@ namespace C3DAPLinkTray
             var card = new Border { Style = (Style)Resources["CardStyle"], VerticalAlignment = VerticalAlignment.Top };
             var stack = new StackPanel();
             stack.Children.Add(BindT(MakeSectionTitle(""), "sec_pins"));
-            _lblPinStatus = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(0, 6, 0, 10) }, "pin_hint");
+
+            // Multi-device selector (USB S3 + Wi-Fi C3/S3)
+            var devSelRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 8) };
+            devSelRow.Children.Add(new TextBlock
+            {
+                Text = (I18n.CurrentLang == "zh") ? "目标设备 (USB / Wi-Fi):" : "Target Device:",
+                Foreground = Hex("#94A3B8"),
+                Width = 185,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            _cmbPinDevice = new ComboBox { Width = 310 };
+            _cmbPinDevice.SelectionChanged += (s, e) =>
+            {
+                if (_suppressPinDevEvents) return;
+                LoadPinsFromDeviceAsync();
+            };
+            devSelRow.Children.Add(_cmbPinDevice);
+            stack.Children.Add(devSelRow);
+
+            _lblPinStatus = BindT(new TextBlock { Foreground = Hex("#94A3B8"), FontSize = 12, Margin = new Thickness(0, 2, 0, 10) }, "pin_hint");
             stack.Children.Add(_lblPinStatus);
 
             string[] labels = {
@@ -2543,19 +2565,84 @@ namespace C3DAPLinkTray
             }
         }
 
+        private void RefreshPinDeviceList(bool preferActive)
+        {
+            if (_cmbPinDevice == null) return;
+            _suppressPinDevEvents = true;
+            string prevKey = null;
+            int prevIdx = _cmbPinDevice.SelectedIndex;
+            if (!preferActive && prevIdx >= 0 && prevIdx < _pinDeviceTargets.Count)
+                prevKey = (_pinDeviceTargets[prevIdx].Item1 ? "usb:" : "wifi:") + _pinDeviceTargets[prevIdx].Item2;
+
+            _pinDeviceTargets.Clear();
+            _cmbPinDevice.Items.Clear();
+
+            foreach (var u in _app.UsbDevices)
+            {
+                string lbl = string.Format("[🔌 USB] {0}", u.DisplayLabel);
+                _pinDeviceTargets.Add(Tuple.Create(true, u.Serial ?? "", lbl));
+                _cmbPinDevice.Items.Add(lbl);
+            }
+            foreach (var d in _app.Devices)
+            {
+                string lbl = string.Format("[📶 Wi-Fi] {0}", d.DisplayLabel);
+                _pinDeviceTargets.Add(Tuple.Create(false, d.Ip ?? "", lbl));
+                _cmbPinDevice.Items.Add(lbl);
+            }
+
+            int selIdx = 0;
+            if (preferActive)
+            {
+                if (_app.ActiveTransport == "usb" && _app.UsbDevices.Count > 0)
+                {
+                    int idx = _pinDeviceTargets.FindIndex(t => t.Item1 && (string.IsNullOrEmpty(_app.ActiveUsbSerial) || t.Item2 == _app.ActiveUsbSerial));
+                    if (idx >= 0) selIdx = idx;
+                }
+                else
+                {
+                    int idx = _pinDeviceTargets.FindIndex(t => !t.Item1 && string.Equals(t.Item2, _app.DeviceIp, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0) selIdx = idx;
+                }
+            }
+            else if (prevKey != null)
+            {
+                int idx = _pinDeviceTargets.FindIndex(t => ((t.Item1 ? "usb:" : "wifi:") + t.Item2) == prevKey);
+                if (idx >= 0) selIdx = idx;
+            }
+            if (_cmbPinDevice.Items.Count > 0) _cmbPinDevice.SelectedIndex = selIdx;
+            _suppressPinDevEvents = false;
+        }
+
         private void LoadPinsFromDeviceAsync()
         {
-            _lblPinStatus.Text = "Reading active pins from " + _app.DeviceIp + "...";
+            if (_pinDeviceTargets.Count == 0) RefreshPinDeviceList(true);
+            int sel = (_cmbPinDevice != null) ? _cmbPinDevice.SelectedIndex : -1;
+            if (sel < 0 || sel >= _pinDeviceTargets.Count)
+            {
+                _lblPinStatus.Text = "No device selected.";
+                return;
+            }
+            var target = _pinDeviceTargets[sel];
+            bool isUsb = target.Item1;
+            string idOrIp = target.Item2;
+            string label = target.Item3;
+            if (isUsb) ConfigurePinsUiForChip(true);
+
+            _lblPinStatus.Foreground = Hex("#FBBF24");
+            _lblPinStatus.Text = "Reading active pins from " + label + "...";
             Task.Run(() =>
             {
                 int[] vals;
                 string chip;
                 string err;
-                bool ok = _app.FetchPinsFromDevice(out vals, out chip, out err);
+                bool ok = isUsb
+                    ? _app.FetchPinsFromUsb(idOrIp, out vals, out chip, out err)
+                    : _app.FetchPinsFromWifiDevice(idOrIp, out vals, out chip, out err);
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!ok)
                     {
+                        _lblPinStatus.Foreground = Hex("#F87171");
                         _lblPinStatus.Text = "Read failed: " + err;
                         return;
                     }
@@ -2568,13 +2655,21 @@ namespace C3DAPLinkTray
                         int idx = Array.IndexOf(pool, vals[i]);
                         if (idx >= 0) _pinCombos[i].SelectedIndex = idx;
                     }
-                    _lblPinStatus.Text = string.Format("Loaded live {0} GPIO pins from {1}", isS3 ? "ESP32-S3 (9 pins)" : "ESP32-C3 (7 pins)", _app.DeviceIp);
+                    _lblPinStatus.Foreground = Hex("#34D399");
+                    _lblPinStatus.Text = string.Format("✓ Loaded live {0} pins from {1}", isS3 ? "ESP32-S3 (9)" : "ESP32-C3 (7)", label);
                 }));
             });
         }
 
         private void SavePinsToDevice()
         {
+            int sel = (_cmbPinDevice != null) ? _cmbPinDevice.SelectedIndex : -1;
+            if (sel < 0 || sel >= _pinDeviceTargets.Count) return;
+            var target = _pinDeviceTargets[sel];
+            bool isUsb = target.Item1;
+            string idOrIp = target.Item2;
+            string label = target.Item3;
+
             int count = _pinsAreS3 ? 9 : 7;
             int[] pool = _pinsAreS3 ? _safeGpiosS3 : _safeGpiosC3;
             int[] chosen = new int[count];
@@ -2589,15 +2684,18 @@ namespace C3DAPLinkTray
                 }
                 chosen[i] = gpio;
             }
-            string chipName = _pinsAreS3 ? "ESP32-S3" : "ESP32-C3";
-            _lblPinStatus.Text = "Saving pins & rebooting " + chipName + "...";
+            _lblPinStatus.Foreground = Hex("#FBBF24");
+            _lblPinStatus.Text = "Saving pins & rebooting " + label + "...";
             Task.Run(() =>
             {
                 string err;
-                bool ok = _app.SavePinsToDevice(chosen, out err);
+                bool ok = isUsb
+                    ? _app.SavePinsToUsb(idOrIp, chosen, out err)
+                    : _app.SavePinsToWifiDevice(idOrIp, chosen, out err);
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    _lblPinStatus.Text = ok ? ("Saved! " + chipName + " is rebooting with new pins...") : ("Save failed: " + err);
+                    _lblPinStatus.Foreground = ok ? Hex("#34D399") : Hex("#F87171");
+                    _lblPinStatus.Text = ok ? ("✓ Saved! " + label + " is rebooting with new pins...") : ("Save failed: " + err);
                 }));
             });
         }
