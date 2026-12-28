@@ -344,7 +344,10 @@ namespace C3DAPLinkTray
                         int.TryParse(target.Substring(colon + 1), out port);
                     }
                     // Sync remote ESP32-C3/S3 hardware UART baudrate before opening TCP stream
-                    SyncRemoteWifiBaudrate(host, port, baud);
+                    bool synced = SyncRemoteWifiBaudrate(host, port, baud);
+                    int ch = PortToUartChannel(port);
+                    if (ch > 0 && !synced)
+                        AppendSystemLine(string.Format("[WARN] Failed to sync remote UART{0} to {1} bps", ch, baud));
 
                     _tcp = new TcpClient();
                     var ar = _tcp.BeginConnect(host, port, null, null);
@@ -411,8 +414,9 @@ namespace C3DAPLinkTray
             try
             {
                 var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/baud?ch={1}&value={2}", host, ch, baud));
-                req.Method = "GET";
-                req.Timeout = 1200;
+                req.Method = "POST";
+                req.ContentLength = 0;
+                req.Timeout = 1500;
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 {
                     return resp.StatusCode == HttpStatusCode.OK;
