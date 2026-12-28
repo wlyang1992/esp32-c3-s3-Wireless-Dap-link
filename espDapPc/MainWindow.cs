@@ -599,6 +599,13 @@ namespace C3DAPLinkTray
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.NoResize;
             FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
+            try
+            {
+                string icoPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "esp32.ico");
+                if (File.Exists(icoPath))
+                    Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(icoPath, UriKind.Absolute));
+            }
+            catch { }
 
             var dict = (ResourceDictionary)XamlReader.Parse(DarkThemeXaml);
             Resources.MergedDictionaries.Add(dict);

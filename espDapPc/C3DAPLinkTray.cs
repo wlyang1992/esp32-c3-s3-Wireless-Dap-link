@@ -1195,7 +1195,7 @@ namespace C3DAPLinkTray
 
         private ContextMenuStrip BuildContextMenu()
         {
-            _statusItem = new ToolStripMenuItem { Enabled = false };
+            _statusItem = new ToolStripMenuItem { Enabled = true };
             _baudMenu1 = BuildBaudMenu(1, out _customBaud1Item);
             _baudMenu2 = BuildBaudMenu(2, out _customBaud2Item);
             _resetItem = new ToolStripMenuItem("", null, (s, e) => ResetTarget());
@@ -1278,7 +1278,88 @@ namespace C3DAPLinkTray
             menu.Items.Add(_langMenu);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_exitItem);
+            menu.Opening += (s, e) => PopulateStatusDeviceMenu();
             return menu;
+        }
+
+        private void RefreshTrayIconForState()
+        {
+            try
+            {
+                if (_uiInvoker != null && _uiInvoker.InvokeRequired)
+                {
+                    _uiInvoker.BeginInvoke(new Action(RefreshTrayIconForState));
+                    return;
+                }
+                bool anyOnline = _lastUiConnected || _usbDapPresent;
+                if (_trayIcon != null)
+                {
+                    _trayIcon.Icon = anyOnline ? _iconConnected : _iconDisconnected;
+                    string tip = _usbDapPresent && !_lastUiConnected
+                        ? string.Format("DAPLink - USB S3 ({0})", string.IsNullOrEmpty(_usbComPort) ? "CMSIS-DAP" : _usbComPort)
+                        : ("DAPLink - " + _statusItem.Text);
+                    _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
+                }
+            }
+            catch { }
+        }
+
+        private void PopulateStatusDeviceMenu()
+        {
+            if (_statusItem == null) return;
+            _statusItem.DropDownItems.Clear();
+
+            var usbList = _usbDevices;
+            if (usbList.Count > 0)
+            {
+                foreach (var u in usbList)
+                {
+                    string snCopy = u.Serial;
+                    var item = new ToolStripMenuItem("[USB] " + u.DisplayLabel, null, (s, e) =>
+                    {
+                        SetActiveTransport("usb", snCopy);
+                    });
+                    item.Checked = (_activeTransport == "usb" && (string.IsNullOrEmpty(_activeUsbSerial) || _activeUsbSerial == u.Serial));
+                    _statusItem.DropDownItems.Add(item);
+                }
+            }
+
+            if (usbList.Count > 0 && _devices.Count > 0)
+            {
+                _statusItem.DropDownItems.Add(new ToolStripSeparator());
+            }
+
+            foreach (var dev in _devices)
+            {
+                string ipCopy = dev.Ip;
+                bool isCurWifi = string.Equals(dev.Ip, _deviceIp, StringComparison.OrdinalIgnoreCase);
+                string tag = (isCurWifi && WifiOnline) ? " [Online]" : "";
+                var item = new ToolStripMenuItem("[Wi-Fi] " + dev.DisplayLabel + tag, null, (s, e) =>
+                {
+                    SetActiveTransport("wifi", "");
+                    SetDeviceIp(ipCopy);
+                });
+                item.Checked = (_activeTransport == "wifi" && isCurWifi);
+                _statusItem.DropDownItems.Add(item);
+            }
+
+            if (_activeTransport == "usb" && usbList.Count > 0)
+            {
+                var cur = usbList.Find(u => u.Serial == _activeUsbSerial) ?? usbList[0];
+                _statusItem.Text = string.Format("当前: USB {0} ({1}台在线)",
+                    string.IsNullOrEmpty(cur.ComPort) ? cur.Serial : cur.ComPort,
+                    usbList.Count + (WifiOnline ? 1 : 0));
+            }
+            else if (WifiOnline)
+            {
+                _statusItem.Text = string.Format("当前: Wi-Fi {0} ({1}台在线)",
+                    _deviceIp, usbList.Count + 1);
+            }
+            else if (usbList.Count > 0)
+            {
+                _statusItem.Text = string.Format("当前: USB {0} (Wi-Fi 离线)",
+                    string.IsNullOrEmpty(usbList[0].ComPort) ? usbList[0].Serial : usbList[0].ComPort);
+            }
         }
 
         internal void SwitchLanguage(string langCode)
@@ -1546,6 +1627,7 @@ namespace C3DAPLinkTray
                         _mainWin.UpdateUsbState(_usbDapPresent, _usbComPort);
                         _mainWin.RefreshActiveConnections();
                     }
+                    RefreshTrayIconForState();
                 }
 
                 for (int i = 0; i < 30 && _running; i++)
