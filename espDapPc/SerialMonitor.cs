@@ -572,11 +572,20 @@ namespace C3DAPLinkTray
                 if (c == '\0' || c == '\x07') continue;
                 if (c == '\b')
                 {
-                    // Visual backspace handling for interactive Linux shell
+                    // Visual backspace handling for interactive Linux shell (in-place edit so scroll never jumps to top)
                     if (sb.Length > 0) sb.Length--;
-                    else if (_txtTerm.Text.Length > 0 && !_txtTerm.Text.EndsWith("\n"))
+                    else
                     {
-                        _txtTerm.Text = _txtTerm.Text.Substring(0, _txtTerm.Text.Length - 1);
+                        int len = _txtTerm.Text.Length;
+                        if (len > 0 && _txtTerm.Text[len - 1] != '\n')
+                        {
+                            _txtTerm.IsReadOnly = false;
+                            _txtTerm.Select(len - 1, 1);
+                            _txtTerm.SelectedText = "";
+                            _txtTerm.IsReadOnly = true;
+                            _txtTerm.CaretIndex = _txtTerm.Text.Length;
+                            if (_chkAutoScroll.IsChecked == true) _txtTerm.ScrollToEnd();
+                        }
                     }
                     continue;
                 }
