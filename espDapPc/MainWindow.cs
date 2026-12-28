@@ -36,6 +36,7 @@ namespace C3DAPLinkTray
         private Button _navOffline;
         private Button _navPins;
         private Button _navSettings;
+        private Button _navGuide;
 
         // Pages
         private Grid _pageDashboard;
@@ -43,6 +44,7 @@ namespace C3DAPLinkTray
         private Grid _pageOffline;
         private Grid _pagePins;
         private Grid _pageSettings;
+        private Grid _pageGuide;
 
         // Offline Flash controls
         private ComboBox _cmbOffDevice;
@@ -142,7 +144,7 @@ namespace C3DAPLinkTray
             new Dictionary<string, Dictionary<string, string>>
         {
             { "en", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Read" }, { "nav_off", "📦  Offline Flash" }, { "nav_pins", "🔌  GPIO Pins" }, { "nav_set", "⚙  Settings" },
+                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Read" }, { "nav_off", "📦  Offline Flash" }, { "nav_pins", "🔌  GPIO Pins" }, { "nav_set", "⚙  Settings" }, { "nav_guide", "📖  User Guide" },
                 { "sec_off_st", "Onboard Offline Storage (ESP32-C3 / S3, 2.75 MB Partition)" },
                 { "sec_off_up", "Pack FlashOS Algorithm + Firmware & Upload (USB or Wi-Fi)" },
                 { "btn_off_ref", "Refresh" }, { "btn_off_run", "Trigger Offline Flash" }, { "btn_off_clr", "Clear" },
@@ -173,7 +175,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Includes zero-dependency patched elaphureLink.dll (no Autodetect/HW Reset popups)." }
             } },
             { "zh", new Dictionary<string, string> {
-                { "nav_dash", "⚡  仪表盘" }, { "nav_flash", "🚀  烧录与读取" }, { "nav_off", "📦  离线烧录" }, { "nav_pins", "🔌  硬件管脚" }, { "nav_set", "⚙  设置与驱动" },
+                { "nav_dash", "⚡  仪表盘" }, { "nav_flash", "🚀  烧录与读取" }, { "nav_off", "📦  离线烧录" }, { "nav_pins", "🔌  硬件管脚" }, { "nav_set", "⚙  设置与驱动" }, { "nav_guide", "📖  使用说明" },
                 { "sec_off_st", "内置脱机存储状态（ESP32-C3 / S3 2.75 MB 专用分区）" },
                 { "sec_off_up", "打包下载算法 + 固件并上传（支持 USB / Wi-Fi，免接目标板）" },
                 { "btn_off_ref", "刷新状态" }, { "btn_off_run", "立即触发脱机烧录" }, { "btn_off_clr", "清空缓存" },
@@ -204,7 +206,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "内置零依赖静态编译修复版 elaphureLink.dll（彻底移除 Autodetect / 复位弹窗）。" }
             } },
             { "ru", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Панель" }, { "nav_flash", "🚀  Прошивка и чтение" }, { "nav_off", "📦  Автоном. прошив." }, { "nav_pins", "🔌  Пины GPIO" }, { "nav_set", "⚙  Настройки" },
+                { "nav_dash", "⚡  Панель" }, { "nav_flash", "🚀  Прошивка и чтение" }, { "nav_off", "📦  Автоном. прошив." }, { "nav_pins", "🔌  Пины GPIO" }, { "nav_set", "⚙  Настройки" }, { "nav_guide", "📖  Справка" },
                 { "sec_off_st", "Встроенное хранилище ESP32-C3 (2.75 МБ)" },
                 { "sec_off_up", "Упаковать FlashOS + прошивку и загрузить в C3" },
                 { "btn_off_ref", "Обновить" }, { "btn_off_run", "Запустить прошивку" }, { "btn_off_clr", "Очистить" },
@@ -235,7 +237,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Включён исправленный elaphureLink.dll без всплывающих окон Todo." }
             } },
             { "ja", new Dictionary<string, string> {
-                { "nav_dash", "⚡  ダッシュボード" }, { "nav_flash", "🚀  書込・読出" }, { "nav_off", "📦  オフライン書込" }, { "nav_pins", "🔌  GPIO ピン" }, { "nav_set", "⚙  設定" },
+                { "nav_dash", "⚡  ダッシュボード" }, { "nav_flash", "🚀  書込・読出" }, { "nav_off", "📦  オフライン書込" }, { "nav_pins", "🔌  GPIO ピン" }, { "nav_set", "⚙  設定" }, { "nav_guide", "📖  使い方ガイド" },
                 { "sec_off_st", "ESP32-C3 内蔵オフライン保存領域 (2.75 MB)" },
                 { "sec_off_up", "FlashOS アルゴリズム + FW をパックして C3 へ転送" },
                 { "btn_off_ref", "更新" }, { "btn_off_run", "オフライン書込実行" }, { "btn_off_clr", "消去" },
@@ -266,7 +268,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "ポップアップ修正済み elaphureLink.dll を同梱しています。" }
             } },
             { "de", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Lesen" }, { "nav_off", "📦  Offline-Flash" }, { "nav_pins", "🔌  GPIO-Pins" }, { "nav_set", "⚙  Einstellungen" },
+                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Lesen" }, { "nav_off", "📦  Offline-Flash" }, { "nav_pins", "🔌  GPIO-Pins" }, { "nav_set", "⚙  Einstellungen" }, { "nav_guide", "📖  Anleitung" },
                 { "sec_off_st", "ESP32-C3 Offline-Speicher (2,75 MB Partition)" },
                 { "sec_off_up", "FlashOS-Algorithmus + Firmware packen & hochladen" },
                 { "btn_off_ref", "Aktualisieren" }, { "btn_off_run", "Offline-Flash starten" }, { "btn_off_clr", "Leeren" },
@@ -297,7 +299,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Enthält gepatchte elaphureLink.dll ohne Todo-Popups." }
             } },
             { "es", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Panel" }, { "nav_flash", "🚀  Flashear y Leer" }, { "nav_off", "📦  Flash Offline" }, { "nav_pins", "🔌  Pines GPIO" }, { "nav_set", "⚙  Ajustes" },
+                { "nav_dash", "⚡  Panel" }, { "nav_flash", "🚀  Flashear y Leer" }, { "nav_off", "📦  Flash Offline" }, { "nav_pins", "🔌  Pines GPIO" }, { "nav_set", "⚙  Ajustes" }, { "nav_guide", "📖  Guía de uso" },
                 { "sec_off_st", "Almacenamiento Offline ESP32-C3 (2.75 MB)" },
                 { "sec_off_up", "Empaquetar FlashOS + Firmware y subir al C3" },
                 { "btn_off_ref", "Actualizar" }, { "btn_off_run", "Iniciar Flash Offline" }, { "btn_off_clr", "Limpiar" },
@@ -765,11 +767,13 @@ namespace C3DAPLinkTray
             _navOffline = BindB(MakeNavBtn("", () => { ShowPage(4); RefreshOfflineDeviceList(true); RefreshOfflineInfoAsync(); }), "nav_off");
             _navPins = BindB(MakeNavBtn("", () => { ShowPage(2); RefreshPinDeviceList(true); LoadPinsFromDeviceAsync(); }), "nav_pins");
             _navSettings = BindB(MakeNavBtn("", () => ShowPage(3)), "nav_set");
+            _navGuide = BindB(MakeNavBtn("", () => ShowPage(5)), "nav_guide");
             sideStack.Children.Add(_navDashboard);
             sideStack.Children.Add(_navFlash);
             sideStack.Children.Add(_navOffline);
             sideStack.Children.Add(_navPins);
             sideStack.Children.Add(_navSettings);
+            sideStack.Children.Add(_navGuide);
             sidebar.Child = sideStack;
             body.Children.Add(sidebar);
 
@@ -781,12 +785,14 @@ namespace C3DAPLinkTray
             _pageOffline = BuildOfflinePage();
             _pagePins = BuildPinsPage();
             _pageSettings = BuildSettingsPage();
+            _pageGuide = BuildGuidePage();
 
             contentHost.Children.Add(_pageDashboard);
             contentHost.Children.Add(_pageFlash);
             contentHost.Children.Add(_pageOffline);
             contentHost.Children.Add(_pagePins);
             contentHost.Children.Add(_pageSettings);
+            contentHost.Children.Add(_pageGuide);
             body.Children.Add(contentHost);
 
             rootGrid.Children.Add(body);
@@ -830,8 +836,9 @@ namespace C3DAPLinkTray
             _pagePins.Visibility = (idx == 2) ? Visibility.Visible : Visibility.Collapsed;
             _pageSettings.Visibility = (idx == 3) ? Visibility.Visible : Visibility.Collapsed;
             _pageOffline.Visibility = (idx == 4) ? Visibility.Visible : Visibility.Collapsed;
+            _pageGuide.Visibility = (idx == 5) ? Visibility.Visible : Visibility.Collapsed;
 
-            Button[] navs = { _navDashboard, _navFlash, _navPins, _navSettings, _navOffline };
+            Button[] navs = { _navDashboard, _navFlash, _navPins, _navSettings, _navOffline, _navGuide };
             for (int i = 0; i < navs.Length; i++)
             {
                 navs[i].Background = (i == idx) ? Hex("#1D4ED8") : Brushes.Transparent;
@@ -1966,6 +1973,141 @@ namespace C3DAPLinkTray
             var svDash = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = stack };
             g.Children.Add(svDash);
             return g;
+        }
+
+        // ==================== PAGE 5: USER GUIDE ====================
+        private Grid BuildGuidePage()
+        {
+            var g = new Grid();
+            var stack = new StackPanel();
+            bool isZh = (I18n.CurrentLang == "zh");
+
+            // Card 1: Connection & Wi-Fi Setup
+            var c1 = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 10) };
+            var s1 = new StackPanel();
+            s1.Children.Add(MakeSectionTitle(isZh ? "1. 设备连接与配网方式（USB 直连 / Wi-Fi 无线）" : "1. Connection & Wi-Fi Setup (USB / Wi-Fi)"));
+            s1.Children.Add(MakeGuideText(isZh
+                ? "• 【ESP32-S3 USB 直连（推荐，免驱动）】插上电脑 USB 后，PC 端顶栏自动亮起「🔌 USB S3 (COMx)」，同时枚举：\n" +
+                  "   - 原生 CMSIS-DAP v2（Win10/11 免驱，Keil / pyOCD / 本软件直接高速烧录、复位、改管脚、传离线包）\n" +
+                  "   - 虚拟串口 COMx（直通 UART1，波特率随串口助手自动同步）\n" +
+                  "• 【ESP32-S3 USB 一键配网】在仪表盘点「📶 USB配网」，自动触发 S3 扫描周边 2.4GHz Wi-Fi，点选输入密码即可连网。\n" +
+                  "• 【ESP32-C3 / S3 热点配网】首次通电或长按板载 BOOT 键 3 秒，连上热点 C3-DAPLink-Setup，浏览器打开 192.168.4.1/wifi 配网。\n" +
+                  "• 【局域网多设备发现】连上同一 2.4GHz 路由器后，在仪表盘点「扫描局域网 (UDP 3241)」双击即可添加并切换多台设备。"
+                : "• [ESP32-S3 Native USB] Plug in USB -> auto-detected as 'USB S3 (COMx)' with driverless CMSIS-DAP v2 + Virtual COM (UART1).\n" +
+                  "• [USB Wi-Fi Setup] Click 'Wi-Fi Setup' on Dashboard to scan nearby 2.4GHz networks directly on S3 and join.\n" +
+                  "• [AP Captive Setup] Hold BOOT 3s -> join 'C3-DAPLink-Setup' -> open http://192.168.4.1/wifi.\n" +
+                  "• [LAN Multi-Device] Click 'Scan LAN (UDP 3241)' on Dashboard to discover & switch between C3 / S3 devices."));
+            c1.Child = s1;
+            stack.Children.Add(c1);
+
+            // Card 2: Flashing & Debugging
+            var c2 = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 10) };
+            var s2 = new StackPanel();
+            s2.Children.Add(MakeSectionTitle(isZh ? "2. 烧录、读回、解锁与离线脱机烧录" : "2. Flashing, Reading, RDP & Standalone Offline Flash"));
+            s2.Children.Add(MakeGuideText(isZh
+                ? "• 【本软件直接烧录】进入「🚀 烧录与读取」→ 选择芯片包/MCU → Link 选 Wi-Fi 或 USB S3 → 选 .hex/.elf/.axf/.bin 点击「开始烧录」。\n" +
+                  "   支持：全片擦除、开启/解除读保护 (RDP Level 1 ↔ 0，支持 STM32H7/F4/F7/F1/F0/F3/G4/L4/G0)、读出 Flash 备份与一键克隆。\n" +
+                  "• 【Keil MDK 烧录调试】\n" +
+                  "   - USB 模式（S3）：Keil Debug 直接选「CMSIS-DAP Debugger」→ 选中 ESP32-S3 CMSIS-DAP 即可。\n" +
+                  "   - Wi-Fi 模式（C3/S3）：先在「⚙ 设置与驱动」一键安装修复版驱动，仪表盘切「Keil 烧录模式」，Keil 选 elaphureLink。\n" +
+                  "• 【离线脱机烧录（免电脑量产）】\n" +
+                  "   1) 在「烧录与读取」选好芯片和固件（支持 Bootloader+App 完整 .bin）；\n" +
+                  "   2) 进入「📦 离线烧录」，选 USB 或 Wi-Fi 设备，勾选是否烧后自动开启 RDP1，点「打包并上传到设备 Flash」；\n" +
+                  "   3) 上传完成后即可拔掉电脑！接上目标板 SWD，短按 C3/S3 板载 BOOT 键即可一键脱机烧录（自动先解 RDP 再烧录再加锁）。"
+                : "• [Direct Flash] Open 'Flash & Read' -> select Pack/MCU & Link (Wi-Fi or USB S3) -> Flash .hex/.elf/.bin, Read/Clone, Chip Erase, Lock/Unlock RDP.\n" +
+                  "• [Keil MDK] Use 'CMSIS-DAP Debugger' over USB S3, or install patched elaphureLink driver in Settings for Wi-Fi mode.\n" +
+                  "• [Offline Flash] Select MCU & firmware in 'Flash & Read' -> open 'Offline Flash' -> Upload via USB or Wi-Fi -> unplug PC and short-press BOOT button to flash targets standalone (auto RDP unlock/relock)."));
+            c2.Child = s2;
+            stack.Children.Add(c2);
+
+            // Card 3: LED / RGB Status Table
+            var c3 = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 10) };
+            var s3 = new StackPanel();
+            s3.Children.Add(MakeSectionTitle(isZh ? "3. 状态指示灯说明（S3 板载 RGB 灯 / C3 板载蓝灯）" : "3. Status LED Guide (S3 RGB LED / C3 Blue LED)"));
+            s3.Children.Add(MakeLedLegendRow("#3B82F6", isZh ? "ESP32-S3 蓝色常亮  /  C3 蓝灯常亮" : "S3 Solid Blue / C3 Solid Blue", isZh ? "Wi-Fi 已连上路由器，待机就绪" : "Wi-Fi connected & ready"));
+            s3.Children.Add(MakeLedLegendRow("#F59E0B", isZh ? "ESP32-S3 橙黄慢闪 (300ms)  /  C3 慢闪" : "S3 Amber Slow Blink / C3 Slow Blink", isZh ? "正在连接 Wi-Fi 或处于热点配网模式" : "Connecting Wi-Fi or AP setup mode"));
+            s3.Children.Add(MakeLedLegendRow("#A855F7", isZh ? "ESP32-S3 紫色快闪 (60ms)  /  C3 爆闪" : "S3 Purple Fast Blink / C3 Fast Blink", isZh ? "正在进行无线烧录 / 串口高速收发 / 上传固件" : "Active SWD / UART / Upload traffic"));
+            s3.Children.Add(MakeLedLegendRow("#22D3EE", isZh ? "ESP32-S3 青色快闪 (250ms)  /  C3 250ms 闪" : "S3 Cyan Blink (250ms) / C3 250ms Blink", isZh ? "脱机离线烧录进行中（按下 BOOT 先慢闪 1 秒启动）" : "Standalone offline flashing in progress"));
+            s3.Children.Add(MakeLedLegendRow("#22C55E", isZh ? "ESP32-S3 绿色常亮  /  C3 常亮" : "S3 Solid Green / C3 Solid ON", isZh ? "脱机离线烧录成功（保持直到下次按键）" : "Offline flash SUCCESS (held until next trigger)"));
+            s3.Children.Add(MakeLedLegendRow("#475569", isZh ? "ESP32-S3 长灭  /  C3 长灭" : "S3 OFF / C3 OFF", isZh ? "脱机离线烧录失败（请检查 SWD 接线或目标板供电）" : "Offline flash FAILED (check SWD wiring / power)"));
+            c3.Child = s3;
+            stack.Children.Add(c3);
+
+            // Card 4: Default Pinout Table (C3 vs S3)
+            var c4 = new Border { Style = (Style)Resources["CardStyle"] };
+            var s4 = new StackPanel();
+            s4.Children.Add(MakeSectionTitle(isZh ? "4. 默认硬件管脚速查（均可在「🔌 硬件管脚」随时重映射）" : "4. Default GPIO Pinout (Remappable in 'GPIO Pins')"));
+            s4.Children.Add(MakeGuideText(isZh
+                ? "【ESP32-S3 SuperMini (747 V0.0.3)】供电侧与 C3 物理线序完全一致：\n" +
+                  "  • SWD 烧录口：nRESET = GPIO11  |  SWCLK = GPIO10  |  SWDIO = GPIO9\n" +
+                  "  • 3 路高速串口（均最高 2.5 Mbps）：\n" +
+                  "     UART1 (:8080 & USB COM) = IO13(TX) / IO12(RX)\n" +
+                  "     UART2 (:8081)           = IO43(TX) / IO44(RX)\n" +
+                  "     UART3 (:8082)           = IO1(TX)  / IO2(RX)\n" +
+                  "  • 板载外设：RGB 状态灯 = GPIO48  |  BOOT 键 = GPIO0（IO8 留空）\n\n" +
+                  "【ESP32-C3 SuperMini】\n" +
+                  "  • SWD 烧录口：nRESET = GPIO2   |  SWCLK = GPIO1   |  SWDIO = GPIO0\n" +
+                  "  • 2 路高速串口（最高 2.5 Mbps）：\n" +
+                  "     UART1 (:8080) = IO4(TX) / IO3(RX)   |   UART2 (:8081) = IO20(TX) / IO21(RX)\n" +
+                  "  • 板载外设：蓝色状态灯 = GPIO8  |  BOOT 键 = GPIO9"
+                : "[ESP32-S3 SuperMini]\n" +
+                  "  SWD: nRESET=IO11, SWCLK=IO10, SWDIO=IO9\n" +
+                  "  UART1 (:8080 & USB COM)=IO13/IO12 | UART2 (:8081)=IO43/IO44 | UART3 (:8082)=IO1/IO2\n" +
+                  "  RGB LED=IO48 | BOOT=IO0\n\n" +
+                  "[ESP32-C3 SuperMini]\n" +
+                  "  SWD: nRESET=IO2, SWCLK=IO1, SWDIO=IO0\n" +
+                  "  UART1 (:8080)=IO4/IO3 | UART2 (:8081)=IO20/IO21 | LED=IO8 | BOOT=IO9"));
+            c4.Child = s4;
+            stack.Children.Add(c4);
+
+            var svGuide = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = stack };
+            g.Children.Add(svGuide);
+            return g;
+        }
+
+        private static TextBlock MakeGuideText(string text)
+        {
+            return new TextBlock
+            {
+                Text = text,
+                Foreground = Hex("#CBD5E1"),
+                FontSize = 12,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+        }
+
+        private static StackPanel MakeLedLegendRow(string colorHex, string ledState, string meaning)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 0) };
+            row.Children.Add(new Ellipse
+            {
+                Width = 10,
+                Height = 10,
+                Fill = Hex(colorHex),
+                Stroke = Hex("#94A3B8"),
+                StrokeThickness = 0.6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 9, 0)
+            });
+            row.Children.Add(new TextBlock
+            {
+                Text = ledState,
+                Foreground = Hex("#F8FAFC"),
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Width = 240,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            row.Children.Add(new TextBlock
+            {
+                Text = meaning,
+                Foreground = Hex("#94A3B8"),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            return row;
         }
 
         private static TextBlock MakeSectionTitle(string text)
