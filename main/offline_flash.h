@@ -74,3 +74,20 @@ bool offline_flash_is_busy(void);
  * @brief Register /api/offline HTTP endpoints on the web console server
  */
 void offline_flash_register_httpd(httpd_handle_t server);
+
+/**
+ * @brief Format /api/offline/info JSON string into dst buffer (shared by HTTP & USB)
+ */
+int offline_flash_format_info_json(char *dst, size_t dst_size);
+
+/**
+ * @brief Clear stored offline firmware header (shared by HTTP & USB)
+ */
+bool offline_flash_clear(void);
+
+/**
+ * @brief Streaming upload API for USB Bulk (begin -> write 4KB chunks -> finish)
+ */
+bool offline_flash_upload_begin(size_t total_size);
+bool offline_flash_upload_chunk(const uint8_t *data, size_t len);
+bool offline_flash_upload_finish(bool abort_upload);

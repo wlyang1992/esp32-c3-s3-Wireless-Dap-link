@@ -805,13 +805,12 @@ bool offline_flash_start_async(void)
     return true;
 }
 
-static esp_err_t offline_info_handler(httpd_req_t *req)
+int offline_flash_format_info_json(char *dst, size_t dst_size)
 {
     offline_pkg_header_t hdr;
     bool has = of_read_header(&hdr);
-    char buf[384];
     if (has) {
-        snprintf(buf, sizeof(buf),
+        return snprintf(dst, dst_size,
                  "{\"has_pkg\":true,\"target\":\"%s\",\"fw_name\":\"%s\",\"total_size\":%lu,"
                  "\"part_size\":%lu,\"swd_hz\":%lu,\"regions\":%lu,\"busy\":%s,\"progress\":%d,"
                  "\"last_ok\":%d,\"status\":\"%s\"}",
@@ -820,11 +819,101 @@ static esp_err_t offline_info_handler(httpd_req_t *req)
                  (unsigned long)hdr.num_regions, s_busy ? "true" : "false", (int)s_progress,
                  (int)s_last_ok, s_status_msg);
     } else {
-        snprintf(buf, sizeof(buf),
+        return snprintf(dst, dst_size,
                  "{\"has_pkg\":false,\"part_size\":%lu,\"busy\":%s,\"progress\":%d,\"last_ok\":%d,\"status\":\"%s\"}",
                  (unsigned long)(s_part ? s_part->size : 0), s_busy ? "true" : "false",
                  (int)s_progress, (int)s_last_ok, s_status_msg);
     }
+}
+
+bool offline_flash_clear(void)
+{
+    if (s_busy || !s_part) return false;
+    bool ok = (esp_partition_erase_range(s_part, 0, 4096) == ESP_OK);
+    if (ok) {
+        snprintf(s_status_msg, sizeof(s_status_msg), "Cleared");
+        s_progress = 0;
+    }
+    return ok;
+}
+
+static struct {
+    bool active;
+    size_t total;
+    size_t received;
+    size_t erased_up_to;
+    uint32_t crc;
+    offline_pkg_header_t hdr;
+} s_up;
+
+bool offline_flash_upload_begin(size_t total_size)
+{
+    if (s_busy || !s_part) return false;
+    if (total_size <= sizeof(offline_pkg_header_t) || total_size > s_part->size) return false;
+    memset(&s_up, 0, sizeof(s_up));
+    s_up.active = true;
+    s_up.total = total_size;
+    s_busy = true;
+    s_progress = 0;
+    snprintf(s_status_msg, sizeof(s_status_msg), "Uploading (USB)...");
+    led_status_set(LED_STATE_ACTIVE);
+    return true;
+}
+
+bool offline_flash_upload_chunk(const uint8_t *data, size_t len)
+{
+    if (!s_up.active || !data || len == 0 || s_up.received + len > s_up.total) return false;
+    while (s_up.erased_up_to < s_up.received + len) {
+        if (esp_partition_erase_range(s_part, s_up.erased_up_to, 4096) != ESP_OK) return false;
+        s_up.erased_up_to += 4096;
+    }
+    if (esp_partition_write(s_part, s_up.received, data, len) != ESP_OK) return false;
+
+    if (s_up.received == 0 && len >= sizeof(s_up.hdr)) {
+        memcpy(&s_up.hdr, data, sizeof(s_up.hdr));
+        if (len > sizeof(s_up.hdr)) {
+            s_up.crc = esp_rom_crc32_le(s_up.crc, data + sizeof(s_up.hdr), len - sizeof(s_up.hdr));
+        }
+    } else if (s_up.received >= sizeof(s_up.hdr)) {
+        s_up.crc = esp_rom_crc32_le(s_up.crc, data, len);
+    } else {
+        for (size_t i = 0; i < len; i++) {
+            size_t abs_pos = s_up.received + i;
+            if (abs_pos < sizeof(s_up.hdr)) ((uint8_t *)&s_up.hdr)[abs_pos] = data[i];
+            else s_up.crc = esp_rom_crc32_le(s_up.crc, &data[i], 1);
+        }
+    }
+    s_up.received += len;
+    s_progress = (int)((s_up.received * 100U) / s_up.total);
+    return true;
+}
+
+bool offline_flash_upload_finish(bool abort_upload)
+{
+    if (!s_up.active) return false;
+    bool ok = (!abort_upload &&
+               s_up.received == s_up.total &&
+               s_up.hdr.magic == OFFLINE_PKG_MAGIC &&
+               s_up.hdr.total_size == s_up.total &&
+               s_up.crc == s_up.hdr.payload_crc32);
+    if (!ok) {
+        esp_partition_erase_range(s_part, 0, 4096);
+        snprintf(s_status_msg, sizeof(s_status_msg), "Upload failed");
+    } else {
+        snprintf(s_status_msg, sizeof(s_status_msg), "Ready (%s)", s_up.hdr.fw_name);
+        ESP_LOGI(TAG, "USB Offline package saved! target=%s fw=%s size=%lu B CRC=0x%08lX",
+                 s_up.hdr.target_name, s_up.hdr.fw_name, (unsigned long)s_up.total, (unsigned long)s_up.crc);
+    }
+    s_up.active = false;
+    s_busy = false;
+    led_status_set(wifi_manager_is_connected() ? LED_STATE_CONNECTED : LED_STATE_CONNECTING);
+    return ok;
+}
+
+static esp_err_t offline_info_handler(httpd_req_t *req)
+{
+    char buf[384];
+    offline_flash_format_info_json(buf, sizeof(buf));
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, buf, HTTPD_RESP_USE_STRLEN);
 }
@@ -947,14 +1036,7 @@ static esp_err_t offline_flash_post_handler(httpd_req_t *req)
 
 static esp_err_t offline_erase_post_handler(httpd_req_t *req)
 {
-    bool ok = false;
-    if (!s_busy && s_part) {
-        ok = (esp_partition_erase_range(s_part, 0, 4096) == ESP_OK);
-        if (ok) {
-            snprintf(s_status_msg, sizeof(s_status_msg), "Cleared");
-            s_progress = 0;
-        }
-    }
+    bool ok = offline_flash_clear();
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_send(req, ok ? "{\"ok\":true}" : "{\"ok\":false}", HTTPD_RESP_USE_STRLEN);
 }

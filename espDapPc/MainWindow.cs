@@ -45,6 +45,9 @@ namespace C3DAPLinkTray
         private Grid _pageSettings;
 
         // Offline Flash controls
+        private ComboBox _cmbOffDevice;
+        private List<Tuple<bool, string, string>> _offDeviceTargets = new List<Tuple<bool, string, string>>();
+        private bool _suppressOffDevEvents = false;
         private TextBlock _lblOffStatus;
         private TextBlock _lblOffTarget;
         private TextBlock _lblOffFw;
@@ -137,10 +140,10 @@ namespace C3DAPLinkTray
         {
             { "en", new Dictionary<string, string> {
                 { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Read" }, { "nav_off", "📦  Offline Flash" }, { "nav_pins", "🔌  GPIO Pins" }, { "nav_set", "⚙  Settings" },
-                { "sec_off_st", "ESP32-C3 Onboard Offline Storage (2.75 MB Partition)" },
-                { "sec_off_up", "Pack FlashOS Algorithm + Firmware & Upload to ESP32-C3" },
+                { "sec_off_st", "Onboard Offline Storage (ESP32-C3 / S3, 2.75 MB Partition)" },
+                { "sec_off_up", "Pack FlashOS Algorithm + Firmware & Upload (USB or Wi-Fi)" },
                 { "btn_off_ref", "Refresh" }, { "btn_off_run", "Trigger Offline Flash" }, { "btn_off_clr", "Clear" },
-                { "btn_off_up", "Pack & Upload to C3" },
+                { "btn_off_up", "Pack & Upload to Flash" },
                 { "off_hint", "Uses the Pack / Target MCU / Firmware / SWD Clock selected in 'Flash & Read'. Once uploaded, unplug PC and short-press BOOT button on ESP32-C3 to flash targets standalone (long-press 3s = Wi-Fi AP)." },
                 { "sec_dev", "Device & Work Mode" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "Connect" }, { "btn_reset", "nRESET Target" }, { "btn_web", "Web Console" },
                 { "lbl_mode", "Work Mode:" }, { "mode_keil", "Keil Mode (elaphureLink)" }, { "mode_pyocd", "pyOCD Mode (Flash / GDB :3333)" },
@@ -168,10 +171,10 @@ namespace C3DAPLinkTray
             } },
             { "zh", new Dictionary<string, string> {
                 { "nav_dash", "⚡  仪表盘" }, { "nav_flash", "🚀  烧录与读取" }, { "nav_off", "📦  离线烧录" }, { "nav_pins", "🔌  硬件管脚" }, { "nav_set", "⚙  设置与驱动" },
-                { "sec_off_st", "ESP32-C3 内置脱机存储状态（2.75 MB 专用分区）" },
-                { "sec_off_up", "打包下载算法 + 固件并上传到 ESP32-C3（免接目标板）" },
+                { "sec_off_st", "内置脱机存储状态（ESP32-C3 / S3 2.75 MB 专用分区）" },
+                { "sec_off_up", "打包下载算法 + 固件并上传（支持 USB / Wi-Fi，免接目标板）" },
                 { "btn_off_ref", "刷新状态" }, { "btn_off_run", "立即触发脱机烧录" }, { "btn_off_clr", "清空缓存" },
-                { "btn_off_up", "打包并上传到 C3 Flash" },
+                { "btn_off_up", "打包并上传到设备 Flash" },
                 { "off_hint", "自动使用「烧录与读取」页选定的芯片包、目标 MCU、固件和 SWD 频率。上传完成后即可拔掉电脑，C3 通电接目标板 SWD，短按 C3 板载 BOOT 键即可脱机一键烧录（长按 3 秒仍为配网）。" },
                 { "sec_dev", "设备连接与工作模式" }, { "lbl_ip", "ESP32-C3 IP:" }, { "btn_conn", "连接" }, { "btn_reset", "硬件复位 (nRESET)" }, { "btn_web", "网页控制台" },
                 { "lbl_mode", "工作模式:" }, { "mode_keil", "Keil 烧录模式 (elaphureLink)" }, { "mode_pyocd", "pyOCD 烧录 / GDB 调试 (:3333)" },
@@ -749,7 +752,7 @@ namespace C3DAPLinkTray
             var sideStack = new StackPanel();
             _navDashboard = BindB(MakeNavBtn("", () => ShowPage(0)), "nav_dash");
             _navFlash = BindB(MakeNavBtn("", () => ShowPage(1)), "nav_flash");
-            _navOffline = BindB(MakeNavBtn("", () => { ShowPage(4); RefreshOfflineInfoAsync(); }), "nav_off");
+            _navOffline = BindB(MakeNavBtn("", () => { ShowPage(4); RefreshOfflineDeviceList(true); RefreshOfflineInfoAsync(); }), "nav_off");
             _navPins = BindB(MakeNavBtn("", () => { ShowPage(2); RefreshPinDeviceList(true); LoadPinsFromDeviceAsync(); }), "nav_pins");
             _navSettings = BindB(MakeNavBtn("", () => ShowPage(3)), "nav_set");
             sideStack.Children.Add(_navDashboard);
@@ -1351,7 +1354,17 @@ namespace C3DAPLinkTray
             // Card 1: Onboard Storage Status
             var cardSt = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 10) };
             var stStack = new StackPanel();
-            stStack.Children.Add(BindT(MakeSectionTitle(""), "sec_off_st"));
+            var offHdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            _cmbOffDevice = new ComboBox { Width = 285 };
+            _cmbOffDevice.SelectionChanged += (s, e) =>
+            {
+                if (_suppressOffDevEvents) return;
+                RefreshOfflineInfoAsync();
+            };
+            DockPanel.SetDock(_cmbOffDevice, Dock.Right);
+            offHdr.Children.Add(_cmbOffDevice);
+            offHdr.Children.Add(BindT(MakeSectionTitle(""), "sec_off_st"));
+            stStack.Children.Add(offHdr);
 
             var infoGrid = new Grid { Margin = new Thickness(0, 10, 0, 10) };
             infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1474,51 +1487,120 @@ namespace C3DAPLinkTray
             }));
         }
 
+        private void RefreshOfflineDeviceList(bool preferActive)
+        {
+            if (_cmbOffDevice == null) return;
+            _suppressOffDevEvents = true;
+            string prevKey = null;
+            int prevIdx = _cmbOffDevice.SelectedIndex;
+            if (!preferActive && prevIdx >= 0 && prevIdx < _offDeviceTargets.Count)
+                prevKey = (_offDeviceTargets[prevIdx].Item1 ? "usb:" : "wifi:") + _offDeviceTargets[prevIdx].Item2;
+
+            _offDeviceTargets.Clear();
+            _cmbOffDevice.Items.Clear();
+            foreach (var u in _app.UsbDevices)
+            {
+                string lbl = string.Format("[🔌 USB] {0}", u.DisplayLabel);
+                _offDeviceTargets.Add(Tuple.Create(true, u.Serial ?? "", lbl));
+                _cmbOffDevice.Items.Add(lbl);
+            }
+            foreach (var d in _app.Devices)
+            {
+                string lbl = string.Format("[📶 Wi-Fi] {0}", d.DisplayLabel);
+                _offDeviceTargets.Add(Tuple.Create(false, d.Ip ?? "", lbl));
+                _cmbOffDevice.Items.Add(lbl);
+            }
+
+            int selIdx = 0;
+            if (preferActive)
+            {
+                if (_app.ActiveTransport == "usb" && _app.UsbDevices.Count > 0)
+                {
+                    int idx = _offDeviceTargets.FindIndex(t => t.Item1 && (string.IsNullOrEmpty(_app.ActiveUsbSerial) || t.Item2 == _app.ActiveUsbSerial));
+                    if (idx >= 0) selIdx = idx;
+                }
+                else
+                {
+                    int idx = _offDeviceTargets.FindIndex(t => !t.Item1 && string.Equals(t.Item2, _app.DeviceIp, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0) selIdx = idx;
+                }
+            }
+            else if (prevKey != null)
+            {
+                int idx = _offDeviceTargets.FindIndex(t => ((t.Item1 ? "usb:" : "wifi:") + t.Item2) == prevKey);
+                if (idx >= 0) selIdx = idx;
+            }
+            if (_cmbOffDevice.Items.Count > 0) _cmbOffDevice.SelectedIndex = selIdx;
+            _suppressOffDevEvents = false;
+        }
+
+        private Tuple<bool, string, string> GetSelectedOfflineTarget()
+        {
+            if (_offDeviceTargets.Count == 0) RefreshOfflineDeviceList(true);
+            int idx = (_cmbOffDevice != null) ? _cmbOffDevice.SelectedIndex : -1;
+            if (idx >= 0 && idx < _offDeviceTargets.Count) return _offDeviceTargets[idx];
+            return Tuple.Create(false, _app.DeviceIp, _app.DeviceIp);
+        }
+
+        private string FetchOfflineInfoJson(bool isUsb, string idOrIp)
+        {
+            if (isUsb)
+            {
+                string args = string.IsNullOrWhiteSpace(idOrIp) ? "offline-info" : ("offline-info --uid " + idOrIp);
+                var lines = _app.RunPyocdHelper(args);
+                string j = string.Join("", lines);
+                if (string.IsNullOrWhiteSpace(j) || j.Contains("\"ok\":false"))
+                    throw new Exception(string.IsNullOrWhiteSpace(j) ? "USB 0x8C failed (update S3 FW)" : ParseJsonStr(j, "err"));
+                return j;
+            }
+            var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/info", idOrIp));
+            req.Method = "GET";
+            req.Timeout = 2000;
+            using (var resp = (HttpWebResponse)req.GetResponse())
+            using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                return sr.ReadToEnd();
+        }
+
         private void RefreshOfflineInfoAsync()
         {
-            string ip = _app.DeviceIp;
+            var tgt = GetSelectedOfflineTarget();
+            bool isUsb = tgt.Item1;
+            string idOrIp = tgt.Item2;
             Task.Run(() =>
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/info", ip));
-                    req.Method = "GET";
-                    req.Timeout = 2000;
-                    using (var resp = (HttpWebResponse)req.GetResponse())
-                    using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
-                    {
-                        string json = sr.ReadToEnd();
-                        bool hasPkg = json.Contains("\"has_pkg\":true");
-                        string target = ParseJsonStr(json, "target");
-                        string fw = ParseJsonStr(json, "fw_name");
-                        string st = ParseJsonStr(json, "status");
-                        long totalSz = ParseJsonLong(json, "total_size");
-                        long partSz = ParseJsonLong(json, "part_size");
-                        long swdHz = ParseJsonLong(json, "swd_hz");
-                        long prog = ParseJsonLong(json, "progress");
+                    string json = FetchOfflineInfoJson(isUsb, idOrIp);
+                    bool hasPkg = json.Contains("\"has_pkg\":true");
+                    string target = ParseJsonStr(json, "target");
+                    string fw = ParseJsonStr(json, "fw_name");
+                    string st = ParseJsonStr(json, "status");
+                    long totalSz = ParseJsonLong(json, "total_size");
+                    long partSz = ParseJsonLong(json, "part_size");
+                    long swdHz = ParseJsonLong(json, "swd_hz");
+                    long prog = ParseJsonLong(json, "progress");
 
-                        Dispatcher.BeginInvoke(new Action(() =>
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (hasPkg)
                         {
-                            if (hasPkg)
-                            {
-                                _lblOffTarget.Text = string.Format("MCU: {0}  (SWD {1:0.#} MHz)", target, swdHz / 1000000.0);
-                                _lblOffFw.Text = "Firmware: " + fw;
-                                _lblOffSize.Text = string.Format("Used: {0:F1} KB / {1:F2} MB", totalSz / 1024.0, partSz / 1048576.0);
-                            }
-                            else
-                            {
-                                _lblOffTarget.Text = "MCU: (Empty)";
-                                _lblOffFw.Text = "Firmware: None";
-                                _lblOffSize.Text = string.Format("Partition: {0:F2} MB free", partSz / 1048576.0);
-                            }
-                            _lblOffStatus.Text = "Status: " + st;
-                            if (prog > 0 && prog <= 100)
-                            {
-                                _pbOffProg.Value = prog;
-                                _lblOffPct.Text = prog + "%";
-                            }
-                        }));
-                    }
+                            _lblOffTarget.Text = string.Format("MCU: {0}  (SWD {1:0.#} MHz)", target, swdHz / 1000000.0);
+                            _lblOffFw.Text = "Firmware: " + fw;
+                            _lblOffSize.Text = string.Format("Used: {0:F1} KB / {1:F2} MB", totalSz / 1024.0, partSz / 1048576.0);
+                        }
+                        else
+                        {
+                            _lblOffTarget.Text = "MCU: (Empty)";
+                            _lblOffFw.Text = "Firmware: None";
+                            _lblOffSize.Text = string.Format("Partition: {0:F2} MB free", partSz / 1048576.0);
+                        }
+                        _lblOffStatus.Text = "Status: " + st;
+                        if (prog > 0 && prog <= 100)
+                        {
+                            _pbOffProg.Value = prog;
+                            _lblOffPct.Text = prog + "%";
+                        }
+                    }));
                 }
                 catch (Exception ex)
                 {
@@ -1551,10 +1633,14 @@ namespace C3DAPLinkTray
                 }
                 baseArg = string.Format(" --base-address 0x{0:X8}", addr);
             }
+            var dev = GetSelectedOfflineTarget();
+            string linkArg = dev.Item1
+                ? (string.IsNullOrWhiteSpace(dev.Item2) ? "--usb" : ("--usb --uid " + dev.Item2))
+                : ("--ip " + dev.Item2);
             string lockArg = (_chkOffLockRdp != null && _chkOffLockRdp.IsChecked == true) ? " --lock-rdp" : "";
             string script = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "c3_pyocd.py");
-            string pyArgs = string.Format("-u \"{0}\" upload-offline \"{1}\" --ip {2} -t {3} -f {4}{5}{6}{7}",
-                script, fw, _app.DeviceIp, tgt, GetSelectedSwdFreq(), baseArg, lockArg, GetPackArg());
+            string pyArgs = string.Format("-u \"{0}\" upload-offline \"{1}\" {2} -t {3} -f {4}{5}{6}{7}",
+                script, fw, linkArg, tgt, GetSelectedSwdFreq(), baseArg, lockArg, GetPackArg());
 
             _btnOffUpload.IsEnabled = false;
             _btnOffTrigger.IsEnabled = false;
@@ -1576,51 +1662,59 @@ namespace C3DAPLinkTray
 
         private void TriggerOfflineFlashAsync()
         {
-            string ip = _app.DeviceIp;
+            var dev = GetSelectedOfflineTarget();
+            bool isUsb = dev.Item1;
+            string idOrIp = dev.Item2;
             _txtOffLog.Clear();
-            AppendOfflineLog("[C3-Offline] Triggering standalone offline flash on " + ip + "...");
+            AppendOfflineLog("[C3-Offline] Triggering standalone offline flash on " + dev.Item3 + "...");
             _btnOffTrigger.IsEnabled = false;
             _btnOffUpload.IsEnabled = false;
             Task.Run(() =>
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/flash", ip));
-                    req.Method = "POST";
-                    req.ContentLength = 0;
-                    req.Timeout = 3000;
-                    using (var resp = (HttpWebResponse)req.GetResponse())
-                    using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    if (isUsb)
                     {
-                        string res = sr.ReadToEnd();
+                        string args = string.IsNullOrWhiteSpace(idOrIp) ? "offline-flash" : ("offline-flash --uid " + idOrIp);
+                        string res = string.Join("", _app.RunPyocdHelper(args));
                         if (!res.Contains("\"ok\":true"))
                         {
-                            AppendOfflineLog("[ERROR] Failed to start offline flash (empty storage or busy).");
+                            AppendOfflineLog("[ERROR] Failed to start offline flash via USB (empty storage, busy, or old FW).");
                             return;
+                        }
+                    }
+                    else
+                    {
+                        var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/flash", idOrIp));
+                        req.Method = "POST";
+                        req.ContentLength = 0;
+                        req.Timeout = 3000;
+                        using (var resp = (HttpWebResponse)req.GetResponse())
+                        using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                        {
+                            string res = sr.ReadToEnd();
+                            if (!res.Contains("\"ok\":true"))
+                            {
+                                AppendOfflineLog("[ERROR] Failed to start offline flash (empty storage or busy).");
+                                return;
+                            }
                         }
                     }
                     // Poll progress until finished
                     for (int i = 0; i < 180; i++)
                     {
                         System.Threading.Thread.Sleep(500);
-                        var q = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/info", ip));
-                        q.Method = "GET";
-                        q.Timeout = 2000;
-                        using (var r2 = (HttpWebResponse)q.GetResponse())
-                        using (var sr2 = new StreamReader(r2.GetResponseStream(), Encoding.UTF8))
+                        string j = FetchOfflineInfoJson(isUsb, idOrIp);
+                        bool busy = j.Contains("\"busy\":true");
+                        long prog = ParseJsonLong(j, "progress");
+                        long lastOk = ParseJsonLong(j, "last_ok");
+                        string st = ParseJsonStr(j, "status");
+                        AppendOfflineLog("PROG_PROGRESS:" + prog);
+                        Dispatcher.BeginInvoke(new Action(() => _lblOffStatus.Text = "Status: " + st));
+                        if (!busy)
                         {
-                            string j = sr2.ReadToEnd();
-                            bool busy = j.Contains("\"busy\":true");
-                            long prog = ParseJsonLong(j, "progress");
-                            long lastOk = ParseJsonLong(j, "last_ok");
-                            string st = ParseJsonStr(j, "status");
-                            AppendOfflineLog("PROG_PROGRESS:" + prog);
-                            Dispatcher.BeginInvoke(new Action(() => _lblOffStatus.Text = "Status: " + st));
-                            if (!busy)
-                            {
-                                AppendOfflineLog((lastOk == 1 ? "=== OFFLINE FLASH SUCCESS: " : "=== OFFLINE FLASH FAILED: ") + st + " ===");
-                                break;
-                            }
+                            AppendOfflineLog((lastOk == 1 ? "=== OFFLINE FLASH SUCCESS: " : "=== OFFLINE FLASH FAILED: ") + st + " ===");
+                            break;
                         }
                     }
                 }
@@ -1642,17 +1736,28 @@ namespace C3DAPLinkTray
 
         private void ClearOfflineStorageAsync()
         {
-            string ip = _app.DeviceIp;
+            var dev = GetSelectedOfflineTarget();
+            bool isUsb = dev.Item1;
+            string idOrIp = dev.Item2;
             Task.Run(() =>
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/erase", ip));
-                    req.Method = "POST";
-                    req.ContentLength = 0;
-                    req.Timeout = 3000;
-                    using (var resp = req.GetResponse()) { }
-                    AppendOfflineLog("[C3-Offline] Cleared onboard offline storage.");
+                    if (isUsb)
+                    {
+                        string args = string.IsNullOrWhiteSpace(idOrIp) ? "offline-erase" : ("offline-erase --uid " + idOrIp);
+                        string res = string.Join("", _app.RunPyocdHelper(args));
+                        if (!res.Contains("\"ok\":true")) throw new Exception("USB 0x90 rejected");
+                    }
+                    else
+                    {
+                        var req = (HttpWebRequest)WebRequest.Create(string.Format("http://{0}/api/offline/erase", idOrIp));
+                        req.Method = "POST";
+                        req.ContentLength = 0;
+                        req.Timeout = 3000;
+                        using (var resp = req.GetResponse()) { }
+                    }
+                    AppendOfflineLog("[C3-Offline] Cleared onboard offline storage (" + dev.Item3 + ").");
                     RefreshOfflineInfoAsync();
                 }
                 catch (Exception ex)

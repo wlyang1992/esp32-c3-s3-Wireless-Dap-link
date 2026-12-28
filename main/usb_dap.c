@@ -17,6 +17,7 @@
 #include "cmsis_dap.h"
 #include "uart_bridge.h"
 #include "pin_config.h"
+#include "offline_flash.h"
 
 static const char *TAG = "usb_dap";
 
@@ -217,11 +218,78 @@ static void delayed_usb_reboot_task(void *arg)
     esp_restart();
 }
 
+static void usb_send_packet(const uint8_t *data, uint32_t len)
+{
+    uint32_t sent = 0;
+    while (sent < len && s_usb_mounted) {
+        uint32_t w = tud_vendor_write(data + sent, len - sent);
+        sent += w;
+        if (sent < len) {
+            tud_vendor_flush();
+            vTaskDelay(1);
+        }
+    }
+    tud_vendor_flush();
+}
+
+static void handle_usb_offline_upload(uint32_t total_size)
+{
+    uint8_t ack[2] = { 0x8D, 0xFF };
+    uint8_t *chunk_buf = malloc(4096);
+    if (!chunk_buf || !offline_flash_upload_begin(total_size)) {
+        free(chunk_buf);
+        usb_send_packet(ack, 2);
+        return;
+    }
+    ack[1] = 0x00;
+    usb_send_packet(ack, 2);
+
+    uint32_t received = 0;
+    bool ok = true;
+    while (received < total_size && s_usb_mounted) {
+        uint32_t want = total_size - received;
+        if (want > 4096) want = 4096;
+        uint32_t got = 0;
+        int idle_ticks = 0;
+        while (got < want && s_usb_mounted) {
+            uint32_t avail = tud_vendor_available();
+            if (avail > 0) {
+                uint32_t take = want - got;
+                if (take > avail) take = avail;
+                uint32_t r = tud_vendor_read(chunk_buf + got, take);
+                got += r;
+                idle_ticks = 0;
+            } else {
+                xSemaphoreTake(s_vendor_rx_sem, pdMS_TO_TICKS(50));
+                if (++idle_ticks > 100) { // 5s stall timeout
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if (!ok || got < want) { ok = false; break; }
+        if (!offline_flash_upload_chunk(chunk_buf, got)) { ok = false; break; }
+        received += got;
+
+        uint8_t c_ack[2] = { 0x8E, 0x00 };
+        if (received < total_size) {
+            usb_send_packet(c_ack, 2);
+        }
+    }
+
+    free(chunk_buf);
+    bool verified = offline_flash_upload_finish(!ok);
+    uint8_t done_ack[2] = { 0x8E, verified ? 0x01 : 0xFF };
+    usb_send_packet(done_ack, 2);
+}
+
 static void usb_dap_task(void *arg)
 {
     (void)arg;
     static uint8_t req_buf[64];
     static uint8_t resp_buf[DAP_PACKET_SIZE];
+    static char info_json[384];
+    static int info_len = 0;
 
     while (1) {
         if (tud_vendor_available() == 0) {
@@ -283,22 +351,45 @@ static void usb_dap_task(void *arg)
                 resp_buf[1] = 0xFF;
             }
             resp_len = 2;
+        } else if (req_buf[0] == 0x8C) {
+            // Vendor 0x8C: 分片读取离线存储 JSON 状态
+            uint16_t off = (n >= 3) ? ((uint16_t)req_buf[1] | ((uint16_t)req_buf[2] << 8)) : 0;
+            if (off == 0) {
+                info_len = offline_flash_format_info_json(info_json, sizeof(info_json));
+                if (info_len < 0) info_len = 0;
+                if (info_len >= (int)sizeof(info_json)) info_len = (int)sizeof(info_json) - 1;
+            }
+            resp_buf[0] = 0x8C;
+            resp_buf[1] = 0x00;
+            resp_buf[2] = (uint8_t)(info_len & 0xFF);
+            resp_buf[3] = (uint8_t)((info_len >> 8) & 0xFF);
+            uint32_t take = (off < (uint16_t)info_len) ? (uint32_t)(info_len - off) : 0;
+            if (take > 60) take = 60;
+            if (take > 0) memcpy(resp_buf + 4, info_json + off, take);
+            resp_len = 4 + take;
+        } else if (req_buf[0] == 0x8D && n >= 5) {
+            // Vendor 0x8D: USB 高速流式上传离线固件包 (4KB/块)
+            uint32_t total = (uint32_t)req_buf[1] | ((uint32_t)req_buf[2] << 8) |
+                             ((uint32_t)req_buf[3] << 16) | ((uint32_t)req_buf[4] << 24);
+            handle_usb_offline_upload(total);
+            continue;
+        } else if (req_buf[0] == 0x8F) {
+            // Vendor 0x8F: 触发脱机一键烧录
+            resp_buf[0] = 0x8F;
+            resp_buf[1] = offline_flash_start_async() ? 0x00 : 0xFF;
+            resp_len = 2;
+        } else if (req_buf[0] == 0x90) {
+            // Vendor 0x90: 清空离线固件缓存
+            resp_buf[0] = 0x90;
+            resp_buf[1] = offline_flash_clear() ? 0x00 : 0xFF;
+            resp_len = 2;
         } else {
             resp_len = dap_execute_command(req_buf, resp_buf);
             if (resp_len > 64) resp_len = 64;
         }
 
         if (resp_len > 0) {
-            uint32_t sent = 0;
-            while (sent < resp_len && s_usb_mounted) {
-                uint32_t w = tud_vendor_write(resp_buf + sent, resp_len - sent);
-                sent += w;
-                if (sent < resp_len) {
-                    tud_vendor_flush();
-                    vTaskDelay(1);
-                }
-            }
-            tud_vendor_flush();
+            usb_send_packet(resp_buf, resp_len);
         }
         if (trigger_reboot) {
             xTaskCreate(delayed_usb_reboot_task, "usb_reboot", 2048, NULL, 3, NULL);

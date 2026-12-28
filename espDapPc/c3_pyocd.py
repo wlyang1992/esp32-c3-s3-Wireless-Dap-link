@@ -807,15 +807,23 @@ def main():
     p_ps.add_argument("--uid", default="", help="Optional USB serial number")
     p_ps.add_argument("--pins", required=True, help="Comma-separated 9 GPIOs: u1tx,u1rx,nrst,clk,dio,u2tx,u2rx,u3tx,u3rx")
 
+    p_oi = sub.add_parser("offline-info", help="Query ESP32-S3 offline storage info over USB")
+    p_oi.add_argument("--uid", default="", help="Optional USB serial number")
+
+    p_of = sub.add_parser("offline-flash", help="Trigger ESP32-S3 standalone offline flash over USB")
+    p_of.add_argument("--uid", default="", help="Optional USB serial number")
+
+    p_oe = sub.add_parser("offline-erase", help="Clear ESP32-S3 offline storage over USB")
+    p_oe.add_argument("--uid", default="", help="Optional USB serial number")
+
     args = parser.parse_args()
 
-    if args.cmd in ("pins-get", "pins-set"):
+    def open_usb_vendor_iface(uid_str):
         from pyocd.core.helpers import ConnectHelper
         probes = ConnectHelper.get_all_connected_probes(blocking=False)
         if not probes:
-            print('{"ok":false,"err":"No USB CMSIS-DAP probe found"}', flush=True)
-            sys.exit(1)
-        uid_f = (args.uid or "").strip().upper()
+            return None
+        uid_f = (uid_str or "").strip().upper()
         chosen = None
         if uid_f:
             for p in probes:
@@ -829,9 +837,15 @@ def main():
                     break
         if chosen is None:
             chosen = probes[0]
-
         iface = chosen._link._interface
         iface.open()
+        return iface
+
+    if args.cmd in ("pins-get", "pins-set", "offline-info", "offline-flash", "offline-erase"):
+        iface = open_usb_vendor_iface(getattr(args, "uid", ""))
+        if iface is None:
+            print('{"ok":false,"err":"No USB CMSIS-DAP probe found"}', flush=True)
+            sys.exit(1)
         try:
             if args.cmd == "pins-get":
                 iface.write([0x8A])
@@ -845,7 +859,7 @@ def main():
                     f'"u2tx":{resp[9]},"u2rx":{resp[10]},"u3tx":{resp[11]},"u3rx":{resp[12]}}}',
                     flush=True,
                 )
-            else:
+            elif args.cmd == "pins-set":
                 parts = [int(x.strip()) for x in args.pins.split(",")]
                 if len(parts) < 9:
                     print('{"ok":false,"err":"Expected 9 GPIO numbers"}', flush=True)
@@ -856,6 +870,39 @@ def main():
                     print('{"ok":false,"err":"Device rejected pin config (invalid or duplicate GPIO)"}', flush=True)
                     sys.exit(2)
                 print('{"ok":true}', flush=True)
+            elif args.cmd == "offline-info":
+                buf = bytearray()
+                off = 0
+                total_len = None
+                while True:
+                    iface.write([0x8C, off & 0xFF, (off >> 8) & 0xFF])
+                    resp = iface.read()
+                    if not resp or len(resp) < 4 or resp[0] != 0x8C or resp[1] != 0x00:
+                        print('{"ok":false,"err":"USB device rejected 0x8C (please update S3 firmware)"}', flush=True)
+                        sys.exit(2)
+                    total_len = resp[2] | (resp[3] << 8)
+                    chunk = bytes(resp[4:])
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    off += len(chunk)
+                    if off >= total_len:
+                        break
+                print(buf[:total_len].decode("utf-8", errors="ignore"), flush=True)
+            elif args.cmd == "offline-flash":
+                iface.write([0x8F])
+                resp = iface.read()
+                ok = bool(resp and len(resp) >= 2 and resp[0] == 0x8F and resp[1] == 0x00)
+                print('{"ok":true}' if ok else '{"ok":false}', flush=True)
+                if not ok:
+                    sys.exit(2)
+            elif args.cmd == "offline-erase":
+                iface.write([0x90])
+                resp = iface.read()
+                ok = bool(resp and len(resp) >= 2 and resp[0] == 0x90 and resp[1] == 0x00)
+                print('{"ok":true}' if ok else '{"ok":false}', flush=True)
+                if not ok:
+                    sys.exit(2)
         finally:
             try:
                 iface.close()
@@ -1189,6 +1236,57 @@ def main():
             f"{total_size / 1024.0:.1f} KB bundle, {len(packed_regions)} bank(s), SWD={args.freq // 1000000} MHz, CRC=0x{payload_crc:08X})",
             flush=True,
         )
+        if getattr(args, "usb", False):
+            print("[C3-Offline] Uploading via native USB Bulk (4 KB streaming)...", flush=True)
+            t0 = time.time()
+            iface = open_usb_vendor_iface(getattr(args, "uid", ""))
+            if iface is None:
+                print("[ERROR] No USB ESP32-S3 CMSIS-DAP probe found!", file=sys.stderr)
+                sys.exit(1)
+            try:
+                iface.write([0x8D] + list(struct.pack("<I", len(pkg))))
+                resp = iface.read()
+                if not resp or len(resp) < 2 or resp[0] != 0x8D or resp[1] != 0x00:
+                    print("[ERROR] ESP32-S3 rejected USB offline upload (update S3 firmware or device busy).", file=sys.stderr)
+                    sys.exit(1)
+
+                ep_out = getattr(iface, "ep_out", None) or getattr(iface, "_ep_out", None)
+                sent = 0
+                last_pct = -1
+                CHUNK = 4096
+                while sent < len(pkg):
+                    part = pkg[sent:sent + CHUNK]
+                    if ep_out is not None:
+                        ep_out.write(part, timeout=5000)
+                    else:
+                        for j in range(0, len(part), 64):
+                            iface.write(part[j:j + 64])
+                    sent += len(part)
+                    ack = iface.read()
+                    if not ack or len(ack) < 2 or ack[0] != 0x8E:
+                        print(f"[ERROR] USB upload lost sync at {sent}/{len(pkg)}!", file=sys.stderr)
+                        sys.exit(1)
+                    if sent < len(pkg) and ack[1] != 0x00:
+                        print(f"[ERROR] ESP32-S3 Flash write error at {sent}/{len(pkg)}!", file=sys.stderr)
+                        sys.exit(1)
+                    if sent >= len(pkg) and ack[1] != 0x01:
+                        print("[ERROR] ESP32-S3 CRC32 verification failed after USB upload!", file=sys.stderr)
+                        sys.exit(1)
+                    pct = int((sent * 100) / len(pkg))
+                    if pct != last_pct:
+                        last_pct = pct
+                        print(f"PROG_PROGRESS:{pct}", flush=True)
+
+                dt = max(0.01, time.time() - t0)
+                print(f"[C3-Offline] USB Upload & CRC32 verify SUCCESS in {dt:.2f}s ({(len(pkg) / 1024.0) / dt:.1f} KB/s)!", flush=True)
+                print("[C3-Offline] You can now unplug PC and short-press BOOT button on ESP32-S3 to flash targets offline!", flush=True)
+                return
+            finally:
+                try:
+                    iface.close()
+                except Exception:
+                    pass
+
         print(f"[C3-Offline] Uploading to http://{args.ip}/api/offline/upload ...", flush=True)
         t0 = time.time()
         conn = http.client.HTTPConnection(args.ip, 80, timeout=30)
