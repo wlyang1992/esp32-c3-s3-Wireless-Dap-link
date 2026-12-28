@@ -50,7 +50,13 @@ namespace C3DAPLinkTray
         private Grid _pageGuide;
 
         // Serial Monitor controls
+        private Grid _serialLayoutHost;
         private TabControl _serialTabs;
+        private TabControl _serialTabs2;
+        private int _serialLayoutMode = 0; // 0=Single, 1=Left|Right, 2=Top/Bottom
+        private Button _btnLaySingle;
+        private Button _btnLayLR;
+        private Button _btnLayTB;
         private readonly List<SerialSessionControl> _allSerialSessions = new List<SerialSessionControl>();
         private readonly List<SerialPopoutWindow> _popoutWindows = new List<SerialPopoutWindow>();
         private Button _btnMaxRestore;
@@ -2165,66 +2171,16 @@ namespace C3DAPLinkTray
             return row;
         }
 
-        // ==================== PAGE 6: SERIAL MONITOR (MULTI-DEVICE + POPOUT + LINUX SHELL) ====================
-        private Grid BuildSerialPage()
+        // ==================== PAGE 6: SERIAL MONITOR (MULTI-DEVICE + SPLIT + POPOUT + LINUX SHELL) ====================
+        private TabControl CreateDarkSerialTabControl()
         {
-            var g = new Grid();
-            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            bool isZh = (I18n.CurrentLang == "zh");
-
-            var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var btns = new StackPanel { Orientation = Orientation.Horizontal };
-            var btnNewTab = new Button
-            {
-                Content = isZh ? "+ 新建串口标签" : "+ New Serial Tab",
-                Style = (Style)Resources["PrimaryBtn"],
-                Padding = new Thickness(12, 5, 12, 5)
-            };
-            btnNewTab.Click += (s, e) => AddSerialTab(null);
-
-            var btnNewWin = new Button
-            {
-                Content = isZh ? "❐ 新建独立串口窗" : "❐ New Pop-out Window",
-                Style = (Style)Resources["SecondaryBtn"],
-                Padding = new Thickness(12, 5, 12, 5),
-                Margin = new Thickness(8, 0, 0, 0),
-                ToolTip = isZh ? "直接弹出一个可拖拽边缘调整大小、可最大化的独立串口窗口" : "Open a new standalone resizable/maximizable serial window"
-            };
-            btnNewWin.Click += (s, e) =>
-            {
-                var ctrl = CreateSerialSession();
-                PopoutSerialSession(ctrl);
-            };
-
-            btns.Children.Add(btnNewTab);
-            btns.Children.Add(btnNewWin);
-            DockPanel.SetDock(btns, Dock.Right);
-            topBar.Children.Add(btns);
-
-            var titlePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            titlePanel.Children.Add(MakeSectionTitle(isZh ? "多设备串口监控 / Linux 交互终端" : "Multi-Device Serial Monitor / Linux Terminal"));
-            titlePanel.Children.Add(new TextBlock
-            {
-                Text = isZh
-                    ? "支持同时监控多台 C3/S3 无线串口 (:8080/:8081/:8082) 与本机 USB COM 口；每个标签均可弹出为独立可缩放窗口"
-                    : "Monitor multiple Wi-Fi TCP (:8080/:8081/:8082) & local USB COM ports simultaneously; pop out any session to a standalone window",
-                Foreground = Hex("#94A3B8"),
-                FontSize = 11.5,
-                Margin = new Thickness(0, 2, 0, 0)
-            });
-            topBar.Children.Add(titlePanel);
-            g.Children.Add(topBar);
-
-            _serialTabs = new TabControl
+            var tc = new TabControl
             {
                 Background = Hex("#0B1120"),
                 BorderBrush = Hex("#26334D"),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(8)
+                Padding = new Thickness(6)
             };
-            // Dark styling for TabItem
             var tabStyle = new Style(typeof(TabItem));
             tabStyle.Setters.Add(new Setter(Control.ForegroundProperty, Hex("#CBD5E1")));
             tabStyle.Setters.Add(new Setter(Control.BackgroundProperty, Hex("#111A2E")));
@@ -2249,14 +2205,206 @@ namespace C3DAPLinkTray
             selTrig.Setters.Add(new Setter(Control.ForegroundProperty, Hex("#FFFFFF")));
             tpl.Triggers.Add(selTrig);
             tabStyle.Setters.Add(new Setter(Control.TemplateProperty, tpl));
-            _serialTabs.Resources.Add(typeof(TabItem), tabStyle);
+            tc.Resources.Add(typeof(TabItem), tabStyle);
+            return tc;
+        }
 
-            Grid.SetRow(_serialTabs, 1);
-            g.Children.Add(_serialTabs);
+        private Grid BuildSerialPage()
+        {
+            var g = new Grid();
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            // Start with 1 ready tab
-            AddSerialTab(null);
+            bool isZh = (I18n.CurrentLang == "zh");
+
+            var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            _btnLaySingle = new Button
+            {
+                Content = isZh ? "▭ 单窗" : "▭ Single",
+                Style = (Style)Resources["PrimaryBtn"],
+                Padding = new Thickness(9, 5, 9, 5),
+                FontSize = 11.5,
+                ToolTip = isZh ? "单窗标签模式" : "Single tabbed pane"
+            };
+            _btnLaySingle.Click += (s, e) => SetSerialLayoutMode(0);
+
+            _btnLayLR = new Button
+            {
+                Content = isZh ? "◫ 左右分屏" : "◫ Split L|R",
+                Style = (Style)Resources["SecondaryBtn"],
+                Padding = new Thickness(9, 5, 9, 5),
+                FontSize = 11.5,
+                Margin = new Thickness(4, 0, 0, 0),
+                ToolTip = isZh ? "左右双屏对照监控（中间分隔条可拖动）" : "Side-by-side left/right split with draggable divider"
+            };
+            _btnLayLR.Click += (s, e) => SetSerialLayoutMode(1);
+
+            _btnLayTB = new Button
+            {
+                Content = isZh ? "⬓ 上下分屏" : "⬓ Split T/B",
+                Style = (Style)Resources["SecondaryBtn"],
+                Padding = new Thickness(9, 5, 9, 5),
+                FontSize = 11.5,
+                Margin = new Thickness(4, 0, 10, 0),
+                ToolTip = isZh ? "上下双屏对照监控（中间分隔条可拖动）" : "Stacked top/bottom split with draggable divider"
+            };
+            _btnLayTB.Click += (s, e) => SetSerialLayoutMode(2);
+
+            var btnNewTab = new Button
+            {
+                Content = isZh ? "+ 新建标签" : "+ New Tab",
+                Style = (Style)Resources["PrimaryBtn"],
+                Padding = new Thickness(10, 5, 10, 5),
+                FontSize = 11.5
+            };
+            btnNewTab.Click += (s, e) => AddSerialTabTo(_serialTabs, null);
+
+            var btnNewWin = new Button
+            {
+                Content = isZh ? "❐ 独立窗口" : "❐ Pop-out",
+                Style = (Style)Resources["SecondaryBtn"],
+                Padding = new Thickness(10, 5, 10, 5),
+                FontSize = 11.5,
+                Margin = new Thickness(6, 0, 0, 0),
+                ToolTip = isZh ? "直接弹出一个可拖拽边缘调整大小、可最大化的独立串口窗口" : "Open a new standalone resizable/maximizable serial window"
+            };
+            btnNewWin.Click += (s, e) =>
+            {
+                var ctrl = CreateSerialSession();
+                PopoutSerialSession(ctrl);
+            };
+
+            btns.Children.Add(_btnLaySingle);
+            btns.Children.Add(_btnLayLR);
+            btns.Children.Add(_btnLayTB);
+            btns.Children.Add(btnNewTab);
+            btns.Children.Add(btnNewWin);
+            DockPanel.SetDock(btns, Dock.Right);
+            topBar.Children.Add(btns);
+
+            var titlePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            titlePanel.Children.Add(MakeSectionTitle(isZh ? "多设备串口监控 / Linux 交互终端" : "Multi-Device Serial Monitor / Linux Terminal"));
+            titlePanel.Children.Add(new TextBlock
+            {
+                Text = isZh
+                    ? "支持多设备无线/USB串口同时监控、左右/上下分屏对照（点标签上 ⇄ 切换分屏）、以及弹出独立缩放窗口"
+                    : "Multi-device Wi-Fi/USB serial monitor with L|R & T/B split view (click ⇄ on tab to move pane) and standalone pop-out windows",
+                Foreground = Hex("#94A3B8"),
+                FontSize = 11,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            topBar.Children.Add(titlePanel);
+            g.Children.Add(topBar);
+
+            _serialTabs = CreateDarkSerialTabControl();
+            _serialTabs2 = CreateDarkSerialTabControl();
+            _serialLayoutHost = new Grid();
+            Grid.SetRow(_serialLayoutHost, 1);
+            g.Children.Add(_serialLayoutHost);
+
+            // Start with 1 ready tab in single layout
+            AddSerialTabTo(_serialTabs, null);
+            SetSerialLayoutMode(0);
             return g;
+        }
+
+        private void SetSerialLayoutMode(int mode)
+        {
+            _serialLayoutMode = mode;
+            if (_serialLayoutHost == null) return;
+
+            _serialLayoutHost.Children.Clear();
+            _serialLayoutHost.RowDefinitions.Clear();
+            _serialLayoutHost.ColumnDefinitions.Clear();
+
+            if (mode == 0)
+            {
+                // Merge all tabs from pane 2 back into pane 1 without disconnecting
+                while (_serialTabs2.Items.Count > 0)
+                {
+                    var ti = (TabItem)_serialTabs2.Items[0];
+                    _serialTabs2.Items.RemoveAt(0);
+                    _serialTabs.Items.Add(ti);
+                }
+                if (_serialTabs.Items.Count == 0) AddSerialTabTo(_serialTabs, null);
+                Grid.SetRow(_serialTabs, 0);
+                Grid.SetColumn(_serialTabs, 0);
+                _serialLayoutHost.Children.Add(_serialTabs);
+            }
+            else
+            {
+                // Ensure pane 2 has at least 1 tab for instant side-by-side comparison
+                if (_serialTabs2.Items.Count == 0)
+                {
+                    if (_serialTabs.Items.Count >= 2)
+                    {
+                        var moveTab = (TabItem)_serialTabs.Items[_serialTabs.Items.Count - 1];
+                        _serialTabs.Items.Remove(moveTab);
+                        _serialTabs2.Items.Add(moveTab);
+                        _serialTabs2.SelectedItem = moveTab;
+                    }
+                    else
+                    {
+                        AddSerialTabTo(_serialTabs2, null);
+                    }
+                }
+                if (_serialTabs.Items.Count == 0) AddSerialTabTo(_serialTabs, null);
+
+                if (mode == 1)
+                {
+                    // Left | Right split
+                    _serialLayoutHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 240 });
+                    _serialLayoutHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+                    _serialLayoutHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 240 });
+
+                    var splitter = new GridSplitter
+                    {
+                        Width = 6,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Stretch,
+                        Background = Hex("#1E293B"),
+                        ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+                        Cursor = Cursors.SizeWE
+                    };
+                    Grid.SetRow(_serialTabs, 0); Grid.SetColumn(_serialTabs, 0);
+                    Grid.SetRow(splitter, 0);    Grid.SetColumn(splitter, 1);
+                    Grid.SetRow(_serialTabs2, 0); Grid.SetColumn(_serialTabs2, 2);
+
+                    _serialLayoutHost.Children.Add(_serialTabs);
+                    _serialLayoutHost.Children.Add(splitter);
+                    _serialLayoutHost.Children.Add(_serialTabs2);
+                }
+                else
+                {
+                    // Top / Bottom split
+                    _serialLayoutHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 160 });
+                    _serialLayoutHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(6) });
+                    _serialLayoutHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 160 });
+
+                    var splitter = new GridSplitter
+                    {
+                        Height = 6,
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Background = Hex("#1E293B"),
+                        ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+                        Cursor = Cursors.SizeNS
+                    };
+                    Grid.SetRow(_serialTabs, 0); Grid.SetColumn(_serialTabs, 0);
+                    Grid.SetRow(splitter, 1);    Grid.SetColumn(splitter, 0);
+                    Grid.SetRow(_serialTabs2, 2); Grid.SetColumn(_serialTabs2, 0);
+
+                    _serialLayoutHost.Children.Add(_serialTabs);
+                    _serialLayoutHost.Children.Add(splitter);
+                    _serialLayoutHost.Children.Add(_serialTabs2);
+                }
+            }
+
+            if (_btnLaySingle != null) _btnLaySingle.Style = (Style)Resources[mode == 0 ? "PrimaryBtn" : "SecondaryBtn"];
+            if (_btnLayLR != null)     _btnLayLR.Style     = (Style)Resources[mode == 1 ? "PrimaryBtn" : "SecondaryBtn"];
+            if (_btnLayTB != null)     _btnLayTB.Style     = (Style)Resources[mode == 2 ? "PrimaryBtn" : "SecondaryBtn"];
         }
 
         private SerialSessionControl CreateSerialSession()
@@ -2268,9 +2416,11 @@ namespace C3DAPLinkTray
 
         private void OnSerialSessionTitleChanged(SerialSessionControl ctrl, string newTitle)
         {
-            if (_serialTabs != null)
+            TabControl[] panes = { _serialTabs, _serialTabs2 };
+            foreach (var tc in panes)
             {
-                foreach (TabItem ti in _serialTabs.Items)
+                if (tc == null) continue;
+                foreach (TabItem ti in tc.Items)
                 {
                     if (ti.Content == ctrl)
                     {
@@ -2294,16 +2444,37 @@ namespace C3DAPLinkTray
 
         private void AddSerialTab(SerialSessionControl existing)
         {
-            if (_serialTabs == null) return;
+            AddSerialTabTo(_serialTabs, existing);
+        }
+
+        private void AddSerialTabTo(TabControl targetPane, SerialSessionControl existing)
+        {
+            if (targetPane == null) return;
             var ctrl = existing ?? CreateSerialSession();
+            bool isZh = (I18n.CurrentLang == "zh");
 
             var hdr = new StackPanel { Orientation = Orientation.Horizontal };
             var lbl = new TextBlock
             {
-                Text = string.IsNullOrEmpty(ctrl.SessionTitle) ? ("Serial #" + (_serialTabs.Items.Count + 1)) : ctrl.SessionTitle,
+                Text = string.IsNullOrEmpty(ctrl.SessionTitle) ? ("Serial #" + (_allSerialSessions.Count)) : ctrl.SessionTitle,
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 12,
-                Margin = new Thickness(0, 0, 8, 0)
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            var btnSwap = new Button
+            {
+                Content = "⇄",
+                Width = 18,
+                Height = 18,
+                Padding = new Thickness(0),
+                FontSize = 11,
+                Background = Brushes.Transparent,
+                Foreground = Hex("#60A5FA"),
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 2, 0),
+                ToolTip = isZh ? "移至另一侧分屏（单窗模式下自动开启左右分屏）" : "Move tab to the other split pane"
             };
             var btnClose = new Button
             {
@@ -2319,39 +2490,75 @@ namespace C3DAPLinkTray
                 VerticalAlignment = VerticalAlignment.Center
             };
             hdr.Children.Add(lbl);
+            hdr.Children.Add(btnSwap);
             hdr.Children.Add(btnClose);
 
             var tab = new TabItem { Header = hdr, Content = ctrl };
+            btnSwap.Click += (s, e) =>
+            {
+                e.Handled = true;
+                var curPane = _serialTabs.Items.Contains(tab) ? _serialTabs : (_serialTabs2.Items.Contains(tab) ? _serialTabs2 : null);
+                if (curPane == null) return;
+                if (_serialLayoutMode == 0)
+                {
+                    if (_serialTabs.Items.Count < 2) AddSerialTabTo(_serialTabs, null);
+                    _serialTabs.Items.Remove(tab);
+                    _serialTabs2.Items.Add(tab);
+                    _serialTabs2.SelectedItem = tab;
+                    SetSerialLayoutMode(1);
+                }
+                else
+                {
+                    var dstPane = (curPane == _serialTabs) ? _serialTabs2 : _serialTabs;
+                    curPane.Items.Remove(tab);
+                    dstPane.Items.Add(tab);
+                    dstPane.SelectedItem = tab;
+                    if (curPane.Items.Count == 0) SetSerialLayoutMode(0);
+                }
+            };
             btnClose.Click += (s, e) =>
             {
                 e.Handled = true;
                 ctrl.Disconnect();
                 _allSerialSessions.Remove(ctrl);
                 tab.Content = null;
-                _serialTabs.Items.Remove(tab);
-                if (_serialTabs.Items.Count == 0) AddSerialTab(null);
+                var curPane = _serialTabs.Items.Contains(tab) ? _serialTabs : (_serialTabs2.Items.Contains(tab) ? _serialTabs2 : null);
+                if (curPane != null) curPane.Items.Remove(tab);
+                if (_serialLayoutMode != 0 && (_serialTabs.Items.Count == 0 || _serialTabs2.Items.Count == 0))
+                {
+                    SetSerialLayoutMode(0);
+                }
+                else if (_serialTabs.Items.Count == 0 && _serialTabs2.Items.Count == 0)
+                {
+                    AddSerialTabTo(_serialTabs, null);
+                }
             };
 
-            _serialTabs.Items.Add(tab);
-            _serialTabs.SelectedItem = tab;
+            targetPane.Items.Add(tab);
+            targetPane.SelectedItem = tab;
         }
 
         private void PopoutSerialSession(SerialSessionControl ctrl)
         {
             if (ctrl == null || ctrl.IsPoppedOut) return;
-            if (_serialTabs != null)
+            TabControl[] panes = { _serialTabs, _serialTabs2 };
+            foreach (var tc in panes)
             {
+                if (tc == null) continue;
                 TabItem found = null;
-                foreach (TabItem ti in _serialTabs.Items)
+                foreach (TabItem ti in tc.Items)
                 {
                     if (ti.Content == ctrl) { found = ti; break; }
                 }
                 if (found != null)
                 {
                     found.Content = null;
-                    _serialTabs.Items.Remove(found);
+                    tc.Items.Remove(found);
+                    break;
                 }
             }
+            if (_serialLayoutMode != 0 && (_serialTabs.Items.Count == 0 || _serialTabs2.Items.Count == 0))
+                SetSerialLayoutMode(0);
 
             SerialPopoutWindow win = null;
             win = new SerialPopoutWindow(ctrl, returnedCtrl =>
@@ -2359,7 +2566,7 @@ namespace C3DAPLinkTray
                 _popoutWindows.Remove(win);
                 if (!_app.IsExiting && _serialTabs != null)
                 {
-                    AddSerialTab(returnedCtrl);
+                    AddSerialTabTo(_serialTabs, returnedCtrl);
                 }
             });
             _popoutWindows.Add(win);
