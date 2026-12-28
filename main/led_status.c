@@ -13,9 +13,10 @@ static rmt_encoder_handle_t s_led_enc = NULL;
 static void ws2812_set_rgb(uint8_t r, uint8_t g, uint8_t b)
 {
     if (!s_led_chan || !s_led_enc) return;
-    uint8_t grb[3] = { g, r, b };
+    // ESP32-S3 SuperMini (747 V0.0.3) 板载 GPIO48 RGB 灯珠为 RGB 字节序（非 GRB）
+    uint8_t rgb[3] = { r, g, b };
     rmt_transmit_config_t tx_cfg = { .loop_count = 0 };
-    if (rmt_transmit(s_led_chan, s_led_enc, grb, sizeof(grb), &tx_cfg) == ESP_OK) {
+    if (rmt_transmit(s_led_chan, s_led_enc, rgb, sizeof(rgb), &tx_cfg) == ESP_OK) {
         rmt_tx_wait_all_done(s_led_chan, pdMS_TO_TICKS(50));
     }
 }
