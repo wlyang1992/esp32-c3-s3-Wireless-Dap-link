@@ -60,6 +60,7 @@ namespace C3DAPLinkTray
         private readonly List<SerialSessionControl> _allSerialSessions = new List<SerialSessionControl>();
         private readonly List<SerialPopoutWindow> _popoutWindows = new List<SerialPopoutWindow>();
         private Button _btnMaxRestore;
+        private Border _outerBorder;
 
         // Offline Flash controls
         private ComboBox _cmbOffDevice;
@@ -614,7 +615,7 @@ namespace C3DAPLinkTray
             Width = 880;
             Height = 640;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            WindowStyle = WindowStyle.None;
+            WindowStyle = WindowStyle.SingleBorderWindow;
             AllowsTransparency = false;
             Background = Hex("#0B1120");
             ResizeMode = ResizeMode.CanResize;
@@ -629,8 +630,14 @@ namespace C3DAPLinkTray
             });
             StateChanged += (s, e) =>
             {
+                bool isMax = (WindowState == WindowState.Maximized);
                 if (_btnMaxRestore != null)
-                    _btnMaxRestore.Content = (WindowState == WindowState.Maximized) ? "❐" : "□";
+                    _btnMaxRestore.Content = isMax ? "❐" : "□";
+                if (_outerBorder != null)
+                {
+                    _outerBorder.Margin = isMax ? new Thickness(7) : new Thickness(0);
+                    _outerBorder.BorderThickness = isMax ? new Thickness(0) : new Thickness(1);
+                }
             };
             FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
             try
@@ -705,6 +712,7 @@ namespace C3DAPLinkTray
                 BorderBrush = Hex("#26334D"),
                 BorderThickness = new Thickness(1)
             };
+            _outerBorder = outer;
 
             var rootGrid = new Grid();
             rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(46) });
