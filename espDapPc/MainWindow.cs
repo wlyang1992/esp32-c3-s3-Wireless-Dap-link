@@ -13,6 +13,7 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Shell;
 using WinForms = System.Windows.Forms;
 
 namespace C3DAPLinkTray
@@ -33,6 +34,7 @@ namespace C3DAPLinkTray
         // Sidebar buttons
         private Button _navDashboard;
         private Button _navFlash;
+        private Button _navSerial;
         private Button _navOffline;
         private Button _navPins;
         private Button _navSettings;
@@ -41,10 +43,17 @@ namespace C3DAPLinkTray
         // Pages
         private Grid _pageDashboard;
         private Grid _pageFlash;
+        private Grid _pageSerial;
         private Grid _pageOffline;
         private Grid _pagePins;
         private Grid _pageSettings;
         private Grid _pageGuide;
+
+        // Serial Monitor controls
+        private TabControl _serialTabs;
+        private readonly List<SerialSessionControl> _allSerialSessions = new List<SerialSessionControl>();
+        private readonly List<SerialPopoutWindow> _popoutWindows = new List<SerialPopoutWindow>();
+        private Button _btnMaxRestore;
 
         // Offline Flash controls
         private ComboBox _cmbOffDevice;
@@ -144,7 +153,7 @@ namespace C3DAPLinkTray
             new Dictionary<string, Dictionary<string, string>>
         {
             { "en", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Read" }, { "nav_off", "📦  Offline Flash" }, { "nav_pins", "🔌  GPIO Pins" }, { "nav_set", "⚙  Settings" }, { "nav_guide", "📖  User Guide" },
+                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Read" }, { "nav_ser", "💻  Serial Monitor" }, { "nav_off", "📦  Offline Flash" }, { "nav_pins", "🔌  GPIO Pins" }, { "nav_set", "⚙  Settings" }, { "nav_guide", "📖  User Guide" },
                 { "sec_off_st", "Onboard Offline Storage (ESP32-C3 / S3, 2.75 MB Partition)" },
                 { "sec_off_up", "Pack FlashOS Algorithm + Firmware & Upload (USB or Wi-Fi)" },
                 { "btn_off_ref", "Refresh" }, { "btn_off_run", "Trigger Offline Flash" }, { "btn_off_clr", "Clear" },
@@ -175,7 +184,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Includes zero-dependency patched elaphureLink.dll (no Autodetect/HW Reset popups)." }
             } },
             { "zh", new Dictionary<string, string> {
-                { "nav_dash", "⚡  仪表盘" }, { "nav_flash", "🚀  烧录与读取" }, { "nav_off", "📦  离线烧录" }, { "nav_pins", "🔌  硬件管脚" }, { "nav_set", "⚙  设置与驱动" }, { "nav_guide", "📖  使用说明" },
+                { "nav_dash", "⚡  仪表盘" }, { "nav_flash", "🚀  烧录与读取" }, { "nav_ser", "💻  串口监控" }, { "nav_off", "📦  离线烧录" }, { "nav_pins", "🔌  硬件管脚" }, { "nav_set", "⚙  设置与驱动" }, { "nav_guide", "📖  使用说明" },
                 { "sec_off_st", "内置脱机存储状态（ESP32-C3 / S3 2.75 MB 专用分区）" },
                 { "sec_off_up", "打包下载算法 + 固件并上传（支持 USB / Wi-Fi，免接目标板）" },
                 { "btn_off_ref", "刷新状态" }, { "btn_off_run", "立即触发脱机烧录" }, { "btn_off_clr", "清空缓存" },
@@ -206,7 +215,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "内置零依赖静态编译修复版 elaphureLink.dll（彻底移除 Autodetect / 复位弹窗）。" }
             } },
             { "ru", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Панель" }, { "nav_flash", "🚀  Прошивка и чтение" }, { "nav_off", "📦  Автоном. прошив." }, { "nav_pins", "🔌  Пины GPIO" }, { "nav_set", "⚙  Настройки" }, { "nav_guide", "📖  Справка" },
+                { "nav_dash", "⚡  Панель" }, { "nav_flash", "🚀  Прошивка и чтение" }, { "nav_ser", "💻  Монитор UART" }, { "nav_off", "📦  Автоном. прошив." }, { "nav_pins", "🔌  Пины GPIO" }, { "nav_set", "⚙  Настройки" }, { "nav_guide", "📖  Справка" },
                 { "sec_off_st", "Встроенное хранилище ESP32-C3 (2.75 МБ)" },
                 { "sec_off_up", "Упаковать FlashOS + прошивку и загрузить в C3" },
                 { "btn_off_ref", "Обновить" }, { "btn_off_run", "Запустить прошивку" }, { "btn_off_clr", "Очистить" },
@@ -237,7 +246,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Включён исправленный elaphureLink.dll без всплывающих окон Todo." }
             } },
             { "ja", new Dictionary<string, string> {
-                { "nav_dash", "⚡  ダッシュボード" }, { "nav_flash", "🚀  書込・読出" }, { "nav_off", "📦  オフライン書込" }, { "nav_pins", "🔌  GPIO ピン" }, { "nav_set", "⚙  設定" }, { "nav_guide", "📖  使い方ガイド" },
+                { "nav_dash", "⚡  ダッシュボード" }, { "nav_flash", "🚀  書込・読出" }, { "nav_ser", "💻  シリアルモニタ" }, { "nav_off", "📦  オフライン書込" }, { "nav_pins", "🔌  GPIO ピン" }, { "nav_set", "⚙  設定" }, { "nav_guide", "📖  使い方ガイド" },
                 { "sec_off_st", "ESP32-C3 内蔵オフライン保存領域 (2.75 MB)" },
                 { "sec_off_up", "FlashOS アルゴリズム + FW をパックして C3 へ転送" },
                 { "btn_off_ref", "更新" }, { "btn_off_run", "オフライン書込実行" }, { "btn_off_clr", "消去" },
@@ -268,7 +277,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "ポップアップ修正済み elaphureLink.dll を同梱しています。" }
             } },
             { "de", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Lesen" }, { "nav_off", "📦  Offline-Flash" }, { "nav_pins", "🔌  GPIO-Pins" }, { "nav_set", "⚙  Einstellungen" }, { "nav_guide", "📖  Anleitung" },
+                { "nav_dash", "⚡  Dashboard" }, { "nav_flash", "🚀  Flash & Lesen" }, { "nav_ser", "💻  Seriell-Monitor" }, { "nav_off", "📦  Offline-Flash" }, { "nav_pins", "🔌  GPIO-Pins" }, { "nav_set", "⚙  Einstellungen" }, { "nav_guide", "📖  Anleitung" },
                 { "sec_off_st", "ESP32-C3 Offline-Speicher (2,75 MB Partition)" },
                 { "sec_off_up", "FlashOS-Algorithmus + Firmware packen & hochladen" },
                 { "btn_off_ref", "Aktualisieren" }, { "btn_off_run", "Offline-Flash starten" }, { "btn_off_clr", "Leeren" },
@@ -299,7 +308,7 @@ namespace C3DAPLinkTray
                 { "drv_hint", "Enthält gepatchte elaphureLink.dll ohne Todo-Popups." }
             } },
             { "es", new Dictionary<string, string> {
-                { "nav_dash", "⚡  Panel" }, { "nav_flash", "🚀  Flashear y Leer" }, { "nav_off", "📦  Flash Offline" }, { "nav_pins", "🔌  Pines GPIO" }, { "nav_set", "⚙  Ajustes" }, { "nav_guide", "📖  Guía de uso" },
+                { "nav_dash", "⚡  Panel" }, { "nav_flash", "🚀  Flashear y Leer" }, { "nav_ser", "💻  Monitor Serie" }, { "nav_off", "📦  Flash Offline" }, { "nav_pins", "🔌  Pines GPIO" }, { "nav_set", "⚙  Ajustes" }, { "nav_guide", "📖  Guía de uso" },
                 { "sec_off_st", "Almacenamiento Offline ESP32-C3 (2.75 MB)" },
                 { "sec_off_up", "Empaquetar FlashOS + Firmware y subir al C3" },
                 { "btn_off_ref", "Actualizar" }, { "btn_off_run", "Iniciar Flash Offline" }, { "btn_off_clr", "Limpiar" },
@@ -600,9 +609,23 @@ namespace C3DAPLinkTray
             Height = 640;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             WindowStyle = WindowStyle.None;
-            AllowsTransparency = true;
-            Background = Brushes.Transparent;
-            ResizeMode = ResizeMode.NoResize;
+            AllowsTransparency = false;
+            Background = Hex("#0B1120");
+            ResizeMode = ResizeMode.CanResize;
+            MinWidth = 860;
+            MinHeight = 560;
+            WindowChrome.SetWindowChrome(this, new WindowChrome
+            {
+                CaptionHeight = 0,
+                ResizeBorderThickness = new Thickness(6),
+                GlassFrameThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(0)
+            });
+            StateChanged += (s, e) =>
+            {
+                if (_btnMaxRestore != null)
+                    _btnMaxRestore.Content = (WindowState == WindowState.Maximized) ? "❐" : "□";
+            };
             FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
             try
             {
@@ -622,6 +645,17 @@ namespace C3DAPLinkTray
                 {
                     e.Cancel = true;
                     Hide();
+                }
+                else
+                {
+                    foreach (var w in _popoutWindows.ToArray())
+                    {
+                        try { w.Close(); } catch { }
+                    }
+                    foreach (var ss in _allSerialSessions)
+                    {
+                        try { ss.Disconnect(); } catch { }
+                    }
                 }
             };
             Loaded += (s, e) =>
@@ -663,9 +697,7 @@ namespace C3DAPLinkTray
             {
                 Background = Hex("#0B1120"),
                 BorderBrush = Hex("#26334D"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
-                Margin = new Thickness(8)
+                BorderThickness = new Thickness(1)
             };
 
             var rootGrid = new Grid();
@@ -676,11 +708,24 @@ namespace C3DAPLinkTray
             var titleBar = new Border
             {
                 Background = Hex("#0F172A"),
-                CornerRadius = new CornerRadius(12, 12, 0, 0),
                 BorderBrush = Hex("#1E293B"),
                 BorderThickness = new Thickness(0, 0, 0, 1)
             };
-            titleBar.MouseLeftButtonDown += (s, e) => { if (e.LeftButton == MouseButtonState.Pressed) DragMove(); };
+            titleBar.MouseLeftButtonDown += (s, e) =>
+            {
+                if (e.ClickCount == 2)
+                {
+                    WindowState = (WindowState == WindowState.Maximized) ? WindowState.Normal : WindowState.Maximized;
+                }
+                else if (e.LeftButton == MouseButtonState.Pressed)
+                {
+                    if (WindowState == WindowState.Maximized)
+                    {
+                        WindowState = WindowState.Normal;
+                    }
+                    DragMove();
+                }
+            };
 
             var titleGrid = new Grid();
             titleGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -738,9 +783,14 @@ namespace C3DAPLinkTray
             titleGrid.Children.Add(titleLeft);
 
             var titleBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-            var btnMin = MakeChromeBtn("—", "#94A3B8", "#1E293B", () => Hide());
+            var btnMin = MakeChromeBtn("—", "#94A3B8", "#1E293B", () => WindowState = WindowState.Minimized);
+            _btnMaxRestore = MakeChromeBtn("□", "#94A3B8", "#1E293B", () =>
+            {
+                WindowState = (WindowState == WindowState.Maximized) ? WindowState.Normal : WindowState.Maximized;
+            });
             var btnClose = MakeChromeBtn("✕", "#94A3B8", "#DC2626", () => Hide());
             titleBtns.Children.Add(btnMin);
+            titleBtns.Children.Add(_btnMaxRestore);
             titleBtns.Children.Add(btnClose);
             Grid.SetColumn(titleBtns, 1);
             titleGrid.Children.Add(titleBtns);
@@ -764,12 +814,14 @@ namespace C3DAPLinkTray
             var sideStack = new StackPanel();
             _navDashboard = BindB(MakeNavBtn("", () => ShowPage(0)), "nav_dash");
             _navFlash = BindB(MakeNavBtn("", () => ShowPage(1)), "nav_flash");
+            _navSerial = BindB(MakeNavBtn("", () => { ShowPage(6); RefreshAllSerialEndpoints(); }), "nav_ser");
             _navOffline = BindB(MakeNavBtn("", () => { ShowPage(4); RefreshOfflineDeviceList(true); RefreshOfflineInfoAsync(); }), "nav_off");
             _navPins = BindB(MakeNavBtn("", () => { ShowPage(2); RefreshPinDeviceList(true); LoadPinsFromDeviceAsync(); }), "nav_pins");
             _navSettings = BindB(MakeNavBtn("", () => ShowPage(3)), "nav_set");
             _navGuide = BindB(MakeNavBtn("", () => ShowPage(5)), "nav_guide");
             sideStack.Children.Add(_navDashboard);
             sideStack.Children.Add(_navFlash);
+            sideStack.Children.Add(_navSerial);
             sideStack.Children.Add(_navOffline);
             sideStack.Children.Add(_navPins);
             sideStack.Children.Add(_navSettings);
@@ -782,6 +834,7 @@ namespace C3DAPLinkTray
 
             _pageDashboard = BuildDashboardPage();
             _pageFlash = BuildFlashPage();
+            _pageSerial = BuildSerialPage();
             _pageOffline = BuildOfflinePage();
             _pagePins = BuildPinsPage();
             _pageSettings = BuildSettingsPage();
@@ -789,6 +842,7 @@ namespace C3DAPLinkTray
 
             contentHost.Children.Add(_pageDashboard);
             contentHost.Children.Add(_pageFlash);
+            contentHost.Children.Add(_pageSerial);
             contentHost.Children.Add(_pageOffline);
             contentHost.Children.Add(_pagePins);
             contentHost.Children.Add(_pageSettings);
@@ -837,8 +891,9 @@ namespace C3DAPLinkTray
             _pageSettings.Visibility = (idx == 3) ? Visibility.Visible : Visibility.Collapsed;
             _pageOffline.Visibility = (idx == 4) ? Visibility.Visible : Visibility.Collapsed;
             _pageGuide.Visibility = (idx == 5) ? Visibility.Visible : Visibility.Collapsed;
+            _pageSerial.Visibility = (idx == 6) ? Visibility.Visible : Visibility.Collapsed;
 
-            Button[] navs = { _navDashboard, _navFlash, _navPins, _navSettings, _navOffline, _navGuide };
+            Button[] navs = { _navDashboard, _navFlash, _navPins, _navSettings, _navOffline, _navGuide, _navSerial };
             for (int i = 0; i < navs.Length; i++)
             {
                 navs[i].Background = (i == idx) ? Hex("#1D4ED8") : Brushes.Transparent;
@@ -2108,6 +2163,215 @@ namespace C3DAPLinkTray
                 VerticalAlignment = VerticalAlignment.Center
             });
             return row;
+        }
+
+        // ==================== PAGE 6: SERIAL MONITOR (MULTI-DEVICE + POPOUT + LINUX SHELL) ====================
+        private Grid BuildSerialPage()
+        {
+            var g = new Grid();
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            bool isZh = (I18n.CurrentLang == "zh");
+
+            var topBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var btns = new StackPanel { Orientation = Orientation.Horizontal };
+            var btnNewTab = new Button
+            {
+                Content = isZh ? "+ 新建串口标签" : "+ New Serial Tab",
+                Style = (Style)Resources["PrimaryBtn"],
+                Padding = new Thickness(12, 5, 12, 5)
+            };
+            btnNewTab.Click += (s, e) => AddSerialTab(null);
+
+            var btnNewWin = new Button
+            {
+                Content = isZh ? "❐ 新建独立串口窗" : "❐ New Pop-out Window",
+                Style = (Style)Resources["SecondaryBtn"],
+                Padding = new Thickness(12, 5, 12, 5),
+                Margin = new Thickness(8, 0, 0, 0),
+                ToolTip = isZh ? "直接弹出一个可拖拽边缘调整大小、可最大化的独立串口窗口" : "Open a new standalone resizable/maximizable serial window"
+            };
+            btnNewWin.Click += (s, e) =>
+            {
+                var ctrl = CreateSerialSession();
+                PopoutSerialSession(ctrl);
+            };
+
+            btns.Children.Add(btnNewTab);
+            btns.Children.Add(btnNewWin);
+            DockPanel.SetDock(btns, Dock.Right);
+            topBar.Children.Add(btns);
+
+            var titlePanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            titlePanel.Children.Add(MakeSectionTitle(isZh ? "多设备串口监控 / Linux 交互终端" : "Multi-Device Serial Monitor / Linux Terminal"));
+            titlePanel.Children.Add(new TextBlock
+            {
+                Text = isZh
+                    ? "支持同时监控多台 C3/S3 无线串口 (:8080/:8081/:8082) 与本机 USB COM 口；每个标签均可弹出为独立可缩放窗口"
+                    : "Monitor multiple Wi-Fi TCP (:8080/:8081/:8082) & local USB COM ports simultaneously; pop out any session to a standalone window",
+                Foreground = Hex("#94A3B8"),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            topBar.Children.Add(titlePanel);
+            g.Children.Add(topBar);
+
+            _serialTabs = new TabControl
+            {
+                Background = Hex("#0B1120"),
+                BorderBrush = Hex("#26334D"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8)
+            };
+            // Dark styling for TabItem
+            var tabStyle = new Style(typeof(TabItem));
+            tabStyle.Setters.Add(new Setter(Control.ForegroundProperty, Hex("#CBD5E1")));
+            tabStyle.Setters.Add(new Setter(Control.BackgroundProperty, Hex("#111A2E")));
+            tabStyle.Setters.Add(new Setter(Control.BorderBrushProperty, Hex("#26334D")));
+            tabStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(8, 4, 6, 4)));
+            var tpl = new ControlTemplate(typeof(TabItem));
+            var bdFactory = new FrameworkElementFactory(typeof(Border), "Bd");
+            bdFactory.SetValue(Border.BackgroundProperty, Hex("#111A2E"));
+            bdFactory.SetValue(Border.BorderBrushProperty, Hex("#26334D"));
+            bdFactory.SetValue(Border.BorderThicknessProperty, new Thickness(1, 1, 1, 0));
+            bdFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(6, 6, 0, 0));
+            bdFactory.SetValue(Border.MarginProperty, new Thickness(0, 0, 4, 0));
+            bdFactory.SetValue(Border.PaddingProperty, new Thickness(8, 5, 6, 5));
+            var cpFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+            cpFactory.SetValue(ContentPresenter.ContentSourceProperty, "Header");
+            cpFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bdFactory.AppendChild(cpFactory);
+            tpl.VisualTree = bdFactory;
+            var selTrig = new Trigger { Property = TabItem.IsSelectedProperty, Value = true };
+            selTrig.Setters.Add(new Setter(Border.BackgroundProperty, Hex("#1E293B"), "Bd"));
+            selTrig.Setters.Add(new Setter(Border.BorderBrushProperty, Hex("#3B82F6"), "Bd"));
+            selTrig.Setters.Add(new Setter(Control.ForegroundProperty, Hex("#FFFFFF")));
+            tpl.Triggers.Add(selTrig);
+            tabStyle.Setters.Add(new Setter(Control.TemplateProperty, tpl));
+            _serialTabs.Resources.Add(typeof(TabItem), tabStyle);
+
+            Grid.SetRow(_serialTabs, 1);
+            g.Children.Add(_serialTabs);
+
+            // Start with 1 ready tab
+            AddSerialTab(null);
+            return g;
+        }
+
+        private SerialSessionControl CreateSerialSession()
+        {
+            var ctrl = new SerialSessionControl(_app, Resources, OnSerialSessionTitleChanged, PopoutSerialSession);
+            _allSerialSessions.Add(ctrl);
+            return ctrl;
+        }
+
+        private void OnSerialSessionTitleChanged(SerialSessionControl ctrl, string newTitle)
+        {
+            if (_serialTabs != null)
+            {
+                foreach (TabItem ti in _serialTabs.Items)
+                {
+                    if (ti.Content == ctrl)
+                    {
+                        var sp = ti.Header as StackPanel;
+                        if (sp != null && sp.Children.Count > 0 && sp.Children[0] is TextBlock)
+                            ((TextBlock)sp.Children[0]).Text = newTitle;
+                        break;
+                    }
+                }
+            }
+            foreach (var w in _popoutWindows)
+            {
+                var bd = w.Content as Border;
+                if (bd != null && bd.Child == ctrl)
+                {
+                    w.Title = "Serial Monitor - " + newTitle;
+                    break;
+                }
+            }
+        }
+
+        private void AddSerialTab(SerialSessionControl existing)
+        {
+            if (_serialTabs == null) return;
+            var ctrl = existing ?? CreateSerialSession();
+
+            var hdr = new StackPanel { Orientation = Orientation.Horizontal };
+            var lbl = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(ctrl.SessionTitle) ? ("Serial #" + (_serialTabs.Items.Count + 1)) : ctrl.SessionTitle,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            var btnClose = new Button
+            {
+                Content = "✕",
+                Width = 18,
+                Height = 18,
+                Padding = new Thickness(0),
+                FontSize = 10,
+                Background = Brushes.Transparent,
+                Foreground = Hex("#94A3B8"),
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            hdr.Children.Add(lbl);
+            hdr.Children.Add(btnClose);
+
+            var tab = new TabItem { Header = hdr, Content = ctrl };
+            btnClose.Click += (s, e) =>
+            {
+                e.Handled = true;
+                ctrl.Disconnect();
+                _allSerialSessions.Remove(ctrl);
+                tab.Content = null;
+                _serialTabs.Items.Remove(tab);
+                if (_serialTabs.Items.Count == 0) AddSerialTab(null);
+            };
+
+            _serialTabs.Items.Add(tab);
+            _serialTabs.SelectedItem = tab;
+        }
+
+        private void PopoutSerialSession(SerialSessionControl ctrl)
+        {
+            if (ctrl == null || ctrl.IsPoppedOut) return;
+            if (_serialTabs != null)
+            {
+                TabItem found = null;
+                foreach (TabItem ti in _serialTabs.Items)
+                {
+                    if (ti.Content == ctrl) { found = ti; break; }
+                }
+                if (found != null)
+                {
+                    found.Content = null;
+                    _serialTabs.Items.Remove(found);
+                }
+            }
+
+            SerialPopoutWindow win = null;
+            win = new SerialPopoutWindow(ctrl, returnedCtrl =>
+            {
+                _popoutWindows.Remove(win);
+                if (!_app.IsExiting && _serialTabs != null)
+                {
+                    AddSerialTab(returnedCtrl);
+                }
+            });
+            _popoutWindows.Add(win);
+            win.Show();
+        }
+
+        private void RefreshAllSerialEndpoints()
+        {
+            foreach (var s in _allSerialSessions)
+            {
+                if (!s.IsConnected) s.RefreshEndpoints();
+            }
         }
 
         private static TextBlock MakeSectionTitle(string text)
