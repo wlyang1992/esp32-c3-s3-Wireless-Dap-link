@@ -66,8 +66,11 @@ namespace C3DAPLinkTray
         private StackPanel _activeConnList;
         private TextBlock _lblUsbComHint;
         private ComboBox _cmbDevices;
+        private List<Tuple<bool, string, string>> _dashDeviceTargets = new List<Tuple<bool, string, string>>();
         private TextBox _txtDashName;
         private TextBox _txtDashIp;
+        private StackPanel _wifiEditRow;
+        private Button _btnWebConsole;
         private bool _suppressDevEvents = false;
         private Button _btnModeKeil;
         private Button _btnModePyocd;
@@ -842,65 +845,74 @@ namespace C3DAPLinkTray
             var g = new Grid();
             var stack = new StackPanel();
 
-            // Card 0: Active Connections Overview (USB + Wi-Fi unified view)
-            var cardActive = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
-            var activeStack = new StackPanel();
-            var activeHdr = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            // Unified Card 1: Active Devices (USB + Wi-Fi) + Controls + Work Mode
+            var cardConn = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
+            var connStack = new StackPanel();
+
+            var hdrDock = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             _lblActiveSummary = new TextBlock
             {
-                Text = "已连接 0 台设备  |  USB: 0   Wi-Fi: 0",
+                Text = "已连接 0 台  |  🔌 USB: 0   📶 Wi-Fi: 0",
                 Foreground = Hex("#94A3B8"),
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center
             };
             DockPanel.SetDock(_lblActiveSummary, Dock.Right);
-            activeHdr.Children.Add(_lblActiveSummary);
-            activeHdr.Children.Add(MakeSectionTitle(I18n.CurrentLang == "zh" ? "当前已连接设备（点击切换烧录通道）" : "Active Connections (Click to select channel)"));
-            activeStack.Children.Add(activeHdr);
+            hdrDock.Children.Add(_lblActiveSummary);
+            hdrDock.Children.Add(BindT(MakeSectionTitle(""), "sec_dev"));
+            connStack.Children.Add(hdrDock);
 
-            _activeConnList = new StackPanel();
-            activeStack.Children.Add(_activeConnList);
-            cardActive.Child = activeStack;
-            stack.Children.Add(cardActive);
+            // Live connected devices cards (USB + Wi-Fi)
+            _activeConnList = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+            connStack.Children.Add(_activeConnList);
 
-            // Card 1: Connection & Mode (Multi-Device)
-            var cardConn = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
-            var connStack = new StackPanel();
-            connStack.Children.Add(BindT(MakeSectionTitle(""), "sec_dev"));
-
-            // Row 1: Saved Devices selector + Delete + Reset + Web Console
-            var devRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8) };
+            // Unified Device Selector + Delete + nRESET (works for BOTH USB & Wi-Fi!) + Web Console
+            var devRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             devRow.Children.Add(new TextBlock { Text = "Device:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 68 });
-            _cmbDevices = new ComboBox { Width = 230 };
+            _cmbDevices = new ComboBox { Width = 250 };
             _cmbDevices.SelectionChanged += (s, e) =>
             {
                 if (_suppressDevEvents) return;
                 int idx = _cmbDevices.SelectedIndex;
-                if (idx >= 0 && idx < _app.Devices.Count)
+                if (idx >= 0 && idx < _dashDeviceTargets.Count)
                 {
-                    var d = _app.Devices[idx];
-                    _txtDashName.Text = d.Name;
-                    _txtDashIp.Text = d.Ip;
-                    ConnectAndProbeDevice(d.Name, d.Ip);
+                    var t = _dashDeviceTargets[idx];
+                    if (t.Item1)
+                    {
+                        _app.SetActiveTransport("usb", t.Item2);
+                        UpdateWifiEditRowVisibility();
+                    }
+                    else
+                    {
+                        _app.SetActiveTransport("wifi", "");
+                        var d = _app.Devices.Find(x => string.Equals(x.Ip, t.Item2, StringComparison.OrdinalIgnoreCase));
+                        if (d != null)
+                        {
+                            _txtDashName.Text = d.Name;
+                            _txtDashIp.Text = d.Ip;
+                            ConnectAndProbeDevice(d.Name, d.Ip);
+                        }
+                        UpdateWifiEditRowVisibility();
+                    }
                 }
             };
-            var btnDelDev = new Button { Content = "✕", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(6, 0, 0, 0), ToolTip = "Delete selected device" };
-            btnDelDev.Click += (s, e) => _app.RemoveDevice(_txtDashIp.Text.Trim());
+            var btnDelDev = new Button { Content = "✕", Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(6, 0, 0, 0), ToolTip = "Delete selected saved Wi-Fi device" };
+            btnDelDev.Click += (s, e) => { if (_app.ActiveTransport == "wifi") _app.RemoveDevice(_txtDashIp.Text.Trim()); };
             var btnReset = BindB(new Button { Style = (Style)Resources["DangerBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_reset");
             btnReset.Click += (s, e) => _app.ResetTarget();
-            var btnWeb = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_web");
-            btnWeb.Click += (s, e) => _app.OpenWebConsole();
+            _btnWebConsole = BindB(new Button { Style = (Style)Resources["SecondaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_web");
+            _btnWebConsole.Click += (s, e) => _app.OpenWebConsole();
             devRow.Children.Add(_cmbDevices);
             devRow.Children.Add(btnDelDev);
             devRow.Children.Add(btnReset);
-            devRow.Children.Add(btnWeb);
+            devRow.Children.Add(_btnWebConsole);
             connStack.Children.Add(devRow);
 
-            // Row 2: Alias + IP + Save/Connect
-            var ipRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-            ipRow.Children.Add(new TextBlock { Text = "Alias/IP:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 68 });
-            _txtDashName = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 140, ToolTip = "Friendly name (e.g. H743-Board)" };
+            // Row 2: Wi-Fi Alias + IP + Connect (shown when Wi-Fi selected or adding a Wi-Fi IP)
+            _wifiEditRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            _wifiEditRow.Children.Add(new TextBlock { Text = "Wi-Fi IP:", Foreground = Hex("#94A3B8"), VerticalAlignment = VerticalAlignment.Center, Width = 68 });
+            _txtDashName = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 135, ToolTip = "Friendly name (e.g. H743-Board)" };
             _txtDashIp = new TextBox { Style = (Style)Resources["DarkTextBox"], Width = 145, Margin = new Thickness(6, 0, 0, 0) };
             var btnSaveIp = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(8, 0, 0, 0) }, "btn_conn");
             btnSaveIp.Click += (s, e) =>
@@ -910,13 +922,14 @@ namespace C3DAPLinkTray
                 {
                     string alias = _txtDashName.Text.Trim();
                     _app.AddOrUpdateDevice(alias, ip, "");
+                    _app.SetActiveTransport("wifi", "");
                     ConnectAndProbeDevice(alias, ip);
                 }
             };
-            ipRow.Children.Add(_txtDashName);
-            ipRow.Children.Add(_txtDashIp);
-            ipRow.Children.Add(btnSaveIp);
-            connStack.Children.Add(ipRow);
+            _wifiEditRow.Children.Add(_txtDashName);
+            _wifiEditRow.Children.Add(_txtDashIp);
+            _wifiEditRow.Children.Add(btnSaveIp);
+            connStack.Children.Add(_wifiEditRow);
 
             _lblConnFeedback = new TextBlock
             {
@@ -2065,6 +2078,10 @@ namespace C3DAPLinkTray
                     ? string.Format("已连接 {0} 台  |  🔌 USB: {1}   📶 Wi-Fi: {2}", total, usbList.Count, wifiUp ? 1 : 0)
                     : string.Format("Connected: {0}  |  USB: {1}   Wi-Fi: {2}", total, usbList.Count, wifiUp ? 1 : 0);
 
+                // Sync unified Device ComboBox & Wi-Fi edit row
+                RefreshDeviceList();
+                UpdateWifiEditRowVisibility();
+
                 // Sync Flash & Read transport ComboBox
                 if (_cmbTransport != null)
                 {
@@ -2253,25 +2270,51 @@ namespace C3DAPLinkTray
             }
         }
 
+        private void UpdateWifiEditRowVisibility()
+        {
+            bool isUsb = (_app.ActiveTransport == "usb" && _app.UsbDevices.Count > 0);
+            if (_btnWebConsole != null) _btnWebConsole.IsEnabled = !isUsb;
+            if (_lblConnFeedback != null && isUsb)
+            {
+                _lblConnFeedback.Foreground = Hex("#A5B4FC");
+                _lblConnFeedback.Text = string.Format("✓ 当前使用 USB 通道 ({0}) — 硬件复位 (nRESET) / 烧录 / 离线上传 / 管脚修改均直走 USB",
+                    string.IsNullOrEmpty(_app.UsbComPort) ? _app.ActiveUsbSerial : _app.UsbComPort);
+            }
+        }
+
         public void RefreshDeviceList()
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
+                if (_cmbDevices == null) return;
                 _suppressDevEvents = true;
                 _cmbDevices.Items.Clear();
+                _dashDeviceTargets.Clear();
                 int selIdx = -1;
+
+                foreach (var u in _app.UsbDevices)
+                {
+                    string lbl = "[🔌 USB] " + u.DisplayLabel;
+                    _dashDeviceTargets.Add(Tuple.Create(true, u.Serial ?? "", lbl));
+                    _cmbDevices.Items.Add(lbl);
+                    if (_app.ActiveTransport == "usb" && (string.IsNullOrEmpty(_app.ActiveUsbSerial) || _app.ActiveUsbSerial == u.Serial))
+                        selIdx = _cmbDevices.Items.Count - 1;
+                }
                 for (int i = 0; i < _app.Devices.Count; i++)
                 {
                     var d = _app.Devices[i];
-                    _cmbDevices.Items.Add(d.DisplayLabel);
+                    string lbl = "[📶 Wi-Fi] " + d.DisplayLabel;
+                    _dashDeviceTargets.Add(Tuple.Create(false, d.Ip ?? "", lbl));
+                    _cmbDevices.Items.Add(lbl);
                     if (string.Equals(d.Ip, _app.DeviceIp, StringComparison.OrdinalIgnoreCase))
                     {
-                        selIdx = i;
                         _txtDashName.Text = d.Name;
                         _txtDashIp.Text = d.Ip;
+                        if (_app.ActiveTransport != "usb") selIdx = _cmbDevices.Items.Count - 1;
                     }
                 }
                 if (selIdx >= 0) _cmbDevices.SelectedIndex = selIdx;
+                else if (_cmbDevices.Items.Count > 0) _cmbDevices.SelectedIndex = 0;
                 else _txtDashIp.Text = _app.DeviceIp;
                 _suppressDevEvents = false;
             }));

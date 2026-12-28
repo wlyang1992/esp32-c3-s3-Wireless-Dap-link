@@ -1267,7 +1267,6 @@ namespace C3DAPLinkTray
             menu.Items.Add(_pinItem);
             menu.Items.Add(_webItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(_deviceMenu);
             menu.Items.Add(_discoverItem);
             menu.Items.Add(_ipItem);
             menu.Items.Add(_reconnectItem);
@@ -1871,6 +1870,27 @@ namespace C3DAPLinkTray
 
         internal void ResetTarget()
         {
+            if (_activeTransport == "usb" && _usbDapPresent)
+            {
+                string uid = _activeUsbSerial;
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        string args = string.IsNullOrWhiteSpace(uid) ? "reset" : ("reset --uid " + uid);
+                        string res = string.Join("", RunPyocdHelper(args));
+                        if (res.Contains("\"ok\":true"))
+                            ShowBalloon(I18n.T("reset_ok_title"), I18n.T("reset_ok_msg") + " (USB)");
+                        else
+                            ShowBalloon(I18n.T("reset_fail_title"), "USB nRESET failed");
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowBalloon(I18n.T("reset_fail_title"), ex.Message);
+                    }
+                });
+                return;
+            }
             Task.Run(() =>
             {
                 try

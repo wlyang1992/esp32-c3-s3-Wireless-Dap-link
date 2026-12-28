@@ -816,6 +816,9 @@ def main():
     p_oe = sub.add_parser("offline-erase", help="Clear ESP32-S3 offline storage over USB")
     p_oe.add_argument("--uid", default="", help="Optional USB serial number")
 
+    p_rst = sub.add_parser("reset", help="Pulse target hardware nRESET (50ms) over native USB CMSIS-DAP")
+    p_rst.add_argument("--uid", default="", help="Optional USB serial number")
+
     args = parser.parse_args()
 
     def open_usb_vendor_iface(uid_str):
@@ -841,7 +844,7 @@ def main():
         iface.open()
         return iface
 
-    if args.cmd in ("pins-get", "pins-set", "offline-info", "offline-flash", "offline-erase"):
+    if args.cmd in ("pins-get", "pins-set", "offline-info", "offline-flash", "offline-erase", "reset"):
         iface = open_usb_vendor_iface(getattr(args, "uid", ""))
         if iface is None:
             print('{"ok":false,"err":"No USB CMSIS-DAP probe found"}', flush=True)
@@ -903,6 +906,14 @@ def main():
                 print('{"ok":true}' if ok else '{"ok":false}', flush=True)
                 if not ok:
                     sys.exit(2)
+            elif args.cmd == "reset":
+                # Standard CMSIS-DAP DAP_SWJ_Pins (0x10): bit7 = nRESET
+                iface.write([0x10, 0x00, 0x80, 0, 0, 0, 0])
+                iface.read()
+                time.sleep(0.05)
+                iface.write([0x10, 0x80, 0x80, 0, 0, 0, 0])
+                iface.read()
+                print('{"ok":true}', flush=True)
         finally:
             try:
                 iface.close()
