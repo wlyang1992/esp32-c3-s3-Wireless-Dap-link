@@ -556,6 +556,25 @@ void uart_bridge_set_usb_rx_cb(uart_usb_rx_cb_t cb)
     s_usb_rx_cb = cb;
 }
 
+esp_err_t uart_bridge_set_baudrate_runtime(int ch_idx, uint32_t baudrate)
+{
+    if (ch_idx < 0 || ch_idx >= UART_BRIDGE_CH_COUNT) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (baudrate < 9600 || baudrate > 2500000) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uart_ch_t *ch = &s_ch[ch_idx];
+    if (ch->baudrate == baudrate) {
+        return ESP_OK;
+    }
+    esp_err_t err = uart_set_baudrate(ch->uart_num, baudrate);
+    if (err == ESP_OK) {
+        ch->baudrate = baudrate;
+    }
+    return err;
+}
+
 esp_err_t uart_bridge_set_baudrate_ch(int ch_idx, uint32_t baudrate)
 {
     if (ch_idx < 0 || ch_idx >= UART_BRIDGE_CH_COUNT) {

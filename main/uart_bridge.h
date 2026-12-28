@@ -21,6 +21,11 @@ esp_err_t uart_bridge_init(uint16_t port1, uint16_t port2);
 esp_err_t uart_bridge_set_baudrate_ch(int ch, uint32_t baudrate);
 
 /**
+ * @brief 仅实时修改硬件串口波特率（不写 NVS Flash，适合 USB CDC 回调内零阻塞切换）
+ */
+esp_err_t uart_bridge_set_baudrate_runtime(int ch, uint32_t baudrate);
+
+/**
  * @brief 获取指定通道当前波特率
  */
 uint32_t uart_bridge_get_baudrate_ch(int ch);

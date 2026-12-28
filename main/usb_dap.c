@@ -177,23 +177,31 @@ void tud_vendor_rx_cb(uint8_t itf, uint8_t const *buffer, uint16_t bufsize)
 
 void tud_cdc_rx_cb(uint8_t itf)
 {
-    uint8_t buf[256];
-    uint32_t cnt = tud_cdc_n_read(itf, buf, sizeof(buf));
-    if (cnt > 0 && itf == 0) {
-        uart_bridge_usb_tx_from_pc(0, buf, cnt);
+    if (itf != 0) return;
+    uint8_t buf[512];
+    while (tud_cdc_n_available(0) > 0) {
+        uint32_t cnt = tud_cdc_n_read(0, buf, sizeof(buf));
+        if (cnt > 0) {
+            uart_bridge_usb_tx_from_pc(0, buf, cnt);
+        } else {
+            break;
+        }
     }
 }
 
 void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const *p_line_coding)
 {
     if (itf == 0 && p_line_coding && p_line_coding->bit_rate >= 9600 && p_line_coding->bit_rate <= 2500000) {
-        uart_bridge_set_baudrate_ch(0, p_line_coding->bit_rate);
+        // 零阻塞实时切波特率（不写 NVS Flash），保证 esptool.py 切 115200->460800/921600 握手不超时
+        uart_bridge_set_baudrate_runtime(0, p_line_coding->bit_rate);
     }
 }
 
 static void on_uart_rx_for_usb(int ch_idx, const uint8_t *data, size_t len)
 {
-    if (ch_idx != 0 || !s_usb_mounted || !tud_cdc_n_connected(0)) {
+    // 注意：不能检查 tud_cdc_n_connected(0)！因为 TinyUSB 该函数要求 PC 必须拉高 DTR=1，
+    // 而 esptool.py / SSCOM 等工具通信时 DTR=0，检查 connected 会直接把所有回包静默丢弃！
+    if (ch_idx != 0 || !s_usb_mounted || !tud_ready()) {
         return;
     }
     size_t sent = 0;
