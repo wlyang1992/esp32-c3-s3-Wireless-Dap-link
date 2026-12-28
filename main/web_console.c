@@ -458,7 +458,9 @@ esp_err_t web_console_init(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.task_priority = 4;
     config.max_uri_handlers = 16;
-    config.recv_wait_timeout = 15;
+    config.recv_wait_timeout = 10;
+    config.send_wait_timeout = 10;
+    config.lru_purge_enable = true;
 
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);

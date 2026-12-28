@@ -1351,36 +1351,57 @@ def main():
                     pass
 
         print(f"[C3-Offline] Uploading to http://{args.ip}/api/offline/upload ...", flush=True)
-        t0 = time.time()
-        conn = http.client.HTTPConnection(args.ip, 80, timeout=30)
-        conn.putrequest("POST", "/api/offline/upload")
-        conn.putheader("Content-Type", "application/octet-stream")
-        conn.putheader("Content-Length", str(len(pkg)))
-        conn.endheaders()
+        for attempt in range(1, 3):
+            t0 = time.time()
+            conn = http.client.HTTPConnection(args.ip, 80, timeout=30)
+            try:
+                conn.putrequest("POST", "/api/offline/upload")
+                conn.putheader("Content-Type", "application/octet-stream")
+                conn.putheader("Content-Length", str(len(pkg)))
+                conn.putheader("Connection", "close")
+                conn.endheaders()
 
-        sent = 0
-        last_pct = -1
-        CHUNK = 4096
-        while sent < len(pkg):
-            part = pkg[sent:sent + CHUNK]
-            conn.send(part)
-            sent += len(part)
-            pct = int((sent * 100) / len(pkg))
-            if pct != last_pct:
-                last_pct = pct
-                print(f"PROG_PROGRESS:{pct}", flush=True)
+                sent = 0
+                last_pct = -1
+                CHUNK = 4096
+                while sent < len(pkg):
+                    part = pkg[sent:sent + CHUNK]
+                    conn.send(part)
+                    sent += len(part)
+                    pct = int((sent * 100) / len(pkg))
+                    if pct != last_pct:
+                        last_pct = pct
+                        print(f"PROG_PROGRESS:{pct}", flush=True)
 
-        resp = conn.getresponse()
-        resp_body = resp.read().decode("utf-8", errors="ignore")
-        conn.close()
-        dt = max(0.01, time.time() - t0)
-        if resp.status == 200 and '"ok":true' in resp_body:
-            print(f"[C3-Offline] Upload & CRC32 verify SUCCESS in {dt:.2f}s ({(len(pkg) / 1024.0) / dt:.1f} KB/s)!", flush=True)
-            print("[C3-Offline] You can now unplug PC and short-press BOOT button on ESP32-C3 to flash targets offline!", flush=True)
-            return
-        else:
-            print(f"[ERROR] ESP32-C3 rejected upload (HTTP {resp.status}): {resp_body}", file=sys.stderr)
-            sys.exit(1)
+                resp = conn.getresponse()
+                resp_body = resp.read().decode("utf-8", errors="ignore")
+                conn.close()
+                dt = max(0.01, time.time() - t0)
+                if resp.status == 200 and '"ok":true' in resp_body:
+                    print(f"[C3-Offline] Upload & CRC32 verify SUCCESS in {dt:.2f}s ({(len(pkg) / 1024.0) / dt:.1f} KB/s)!", flush=True)
+                    print("[C3-Offline] You can now unplug PC and short-press BOOT button on ESP32 to flash targets offline!", flush=True)
+                    return
+                else:
+                    print(f"[ERROR] ESP32 rejected upload (HTTP {resp.status}): {resp_body}", file=sys.stderr)
+                    sys.exit(1)
+            except (OSError, http.client.HTTPException) as e:
+                try:
+                    resp = conn.getresponse()
+                    body = resp.read().decode("utf-8", errors="ignore")
+                    print(f"[ERROR] ESP32 rejected upload (HTTP {resp.status}): {body}", file=sys.stderr)
+                    sys.exit(1)
+                except Exception:
+                    pass
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                if attempt < 2:
+                    print(f"[WARN] Wi-Fi upload interrupted ({e}), retrying ({attempt + 1}/2)...", flush=True)
+                    time.sleep(1.5)
+                else:
+                    print(f"[ERROR] Wi-Fi upload failed: {e}\n[HINT] Check if 192.168.x.x is online/not busy (reboot ESP32 if stuck) or switch to USB S3 upload.", file=sys.stderr)
+                    sys.exit(1)
 
     if getattr(args, "usb", False):
         print(f"[C3-pyOCD] Connecting via native USB CMSIS-DAP (target={args.target}, SWD={args.freq} Hz)...")

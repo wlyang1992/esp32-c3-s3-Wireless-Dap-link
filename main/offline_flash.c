@@ -964,12 +964,17 @@ static esp_err_t offline_upload_handler(httpd_req_t *req)
     while (received < total) {
         size_t want = total - received;
         if (want > 4096) want = 4096;
-        // Read a full chunk (or remaining bytes)
+        // Read a full chunk (or remaining bytes) with bounded timeout so httpd can never deadlock
         size_t got = 0;
+        int timeouts = 0;
         while (got < want) {
             int n = httpd_req_recv(req, (char *)(buf + got), want - got);
-            if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+            if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+                if (++timeouts > 2) { ok = false; break; }
+                continue;
+            }
             if (n <= 0) { ok = false; break; }
+            timeouts = 0;
             got += (size_t)n;
         }
         if (!ok) break;
@@ -987,6 +992,10 @@ static esp_err_t offline_upload_handler(httpd_req_t *req)
         if (esp_partition_write(s_part, received, buf, got) != ESP_OK) {
             ok = false;
             break;
+        }
+        // Yield briefly every 16KB so lwIP/Wi-Fi tasks can process TCP ACKs cleanly
+        if ((received & 0x3FFFU) == 0) {
+            vTaskDelay(1);
         }
 
         // Capture header & compute CRC32 on payload [256 .. total)
