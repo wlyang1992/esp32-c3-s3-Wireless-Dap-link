@@ -38,9 +38,8 @@ void app_main(void)
              pins->uart1_tx, pins->uart1_rx,
              pins->uart2_tx, pins->uart2_rx);
 #if CONFIG_IDF_TARGET_ESP32S3
-    ESP_LOGI(TAG, "  U3: TX=%d RX=%d | U4(RMT): TX=%d RX=%d | USB: CMSIS-DAP v2 + CDC",
-             pins->uart3_tx, pins->uart3_rx,
-             pins->uart4_tx, pins->uart4_rx);
+    ESP_LOGI(TAG, "  U3: TX=%d RX=%d | USB: CMSIS-DAP v2 + CDC",
+             pins->uart3_tx, pins->uart3_rx);
 #endif
     ESP_LOGI(TAG, "================================================");
 

@@ -801,7 +801,7 @@ namespace C3DAPLinkTray
                     int b1 = ParseJsonInt(json, "baud1", 0);
                     if (b1 == 0) b1 = ParseJsonInt(json, "baud", 0);
                     string chip = ParseJsonStr(json, "chip", "esp32c3");
-                    int ucnt = ParseJsonInt(json, "uart_count", string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) ? 4 : 2);
+                    int ucnt = ParseJsonInt(json, "uart_count", string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) ? 3 : 2);
                     UpdateChipInfo(chip, ucnt);
                     string chipTag = IsS3 ? "ESP32-S3" : "ESP32-C3";
                     info = string.Format("{0} | SWD {1:0.#} MHz | UART1 {2}", chipTag, swd / 1000000.0, b1);
@@ -868,10 +868,9 @@ namespace C3DAPLinkTray
                 string url = string.Format(
                     "http://{0}/api/pins?u1tx={1}&u1rx={2}&nrst={3}&clk={4}&dio={5}&u2tx={6}&u2rx={7}",
                     _deviceIp, chosen[0], chosen[1], chosen[2], chosen[3], chosen[4], chosen[5], chosen[6]);
-                if (chosen.Length >= 11)
+                if (chosen.Length >= 9)
                 {
-                    url += string.Format("&u3tx={0}&u3rx={1}&u4tx={2}&u4rx={3}",
-                        chosen[7], chosen[8], chosen[9], chosen[10]);
+                    url += string.Format("&u3tx={0}&u3rx={1}", chosen[7], chosen[8]);
                 }
                 var req = (HttpWebRequest)WebRequest.Create(url);
                 req.Method = "POST";
@@ -1375,7 +1374,7 @@ namespace C3DAPLinkTray
                         {
                             int uc = 2;
                             if (parts.Length >= 6) int.TryParse(parts[5], out uc);
-                            UpdateChipInfo(parts[4], uc > 0 ? uc : (parts[4].Equals("esp32s3", StringComparison.OrdinalIgnoreCase) ? 4 : 2));
+                            UpdateChipInfo(parts[4], uc > 0 ? uc : (parts[4].Equals("esp32s3", StringComparison.OrdinalIgnoreCase) ? 3 : 2));
                         }
                         else
                         {
@@ -1917,10 +1916,8 @@ namespace C3DAPLinkTray
                     {
                         int u3tx = ParseJsonInt(json, "u3tx", 1);
                         int u3rx = ParseJsonInt(json, "u3rx", 2);
-                        int u4tx = ParseJsonInt(json, "u4tx", 3);
-                        int u4rx = ParseJsonInt(json, "u4rx", 4);
-                        vals = new[] { u1tx, u1rx, nrst, clk, dio, u2tx, u2rx, u3tx, u3rx, u4tx, u4rx };
-                        UpdateChipInfo("esp32s3", 4);
+                        vals = new[] { u1tx, u1rx, nrst, clk, dio, u2tx, u2rx, u3tx, u3rx };
+                        UpdateChipInfo("esp32s3", 3);
                     }
                     else
                     {

@@ -4,7 +4,6 @@ idf_component_register(
         "pin_config.c"
         "led_status.c"
         "wifi_manager.c"
-        "rmt_uart.c"
         "uart_bridge.c"
         "swd_driver.c"
         "cmsis_dap.c"

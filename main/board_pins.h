@@ -19,19 +19,17 @@
  * Pin 8: IO9  -> 目标板 SWDIO（对应 C3 IO0）
  * Pin 9: IO8  -> 保留不用（比 C3 多出的第 9 脚）
  *
- * 【对侧：第 2/3/4 路高速串口】
- * TX (IO43) -> 串口 2 TX（TCP :8081 & USB CDC 2）
- * RX (IO44) -> 串口 2 RX（TCP :8081 & USB CDC 2）
+ * 【对侧：第 2/3 路高速硬件串口】
+ * TX (IO43) -> 串口 2 TX（TCP :8081，硬件 UART0）
+ * RX (IO44) -> 串口 2 RX（TCP :8081，硬件 UART0）
  * IO1       -> 串口 3 TX（TCP :8082，硬件 UART2）
  * IO2       -> 串口 3 RX（TCP :8082，硬件 UART2）
- * IO3       -> 串口 4 TX（TCP :8083，RMT 硬件串口，最高 115200 bps）
- * IO4       -> 串口 4 RX（TCP :8083，RMT 硬件串口，最高 115200 bps）
  * IO48      -> 板载 WS2812 RGB 状态灯
  * IO0       -> 板载 BOOT 键（短按脱机烧录，长按 3 秒配网）
  * ============================================================
  */
 #define BOARD_CHIP_NAME         "esp32s3"
-#define BOARD_UART_COUNT        4
+#define BOARD_UART_COUNT        3
 
 #define PIN_TARGET_UART_TX      GPIO_NUM_13
 #define PIN_TARGET_UART_RX      GPIO_NUM_12
@@ -43,8 +41,6 @@
 #define PIN_TARGET_UART2_RX     GPIO_NUM_44
 #define PIN_TARGET_UART3_TX     GPIO_NUM_1
 #define PIN_TARGET_UART3_RX     GPIO_NUM_2
-#define PIN_TARGET_UART4_TX     GPIO_NUM_3
-#define PIN_TARGET_UART4_RX     GPIO_NUM_4
 
 #define PIN_STATUS_LED          GPIO_NUM_48
 #define STATUS_LED_IS_WS2812    1
@@ -70,8 +66,6 @@
 #define PIN_TARGET_UART2_RX     GPIO_NUM_21
 #define PIN_TARGET_UART3_TX     GPIO_NUM_NC
 #define PIN_TARGET_UART3_RX     GPIO_NUM_NC
-#define PIN_TARGET_UART4_TX     GPIO_NUM_NC
-#define PIN_TARGET_UART4_RX     GPIO_NUM_NC
 
 #define PIN_STATUS_LED          GPIO_NUM_8
 #define STATUS_LED_IS_WS2812    0

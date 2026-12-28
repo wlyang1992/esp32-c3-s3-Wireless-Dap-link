@@ -69,9 +69,7 @@ namespace C3DAPLinkTray
         private ComboBox _cmbBaud1;
         private ComboBox _cmbBaud2;
         private ComboBox _cmbBaud3;
-        private ComboBox _cmbBaud4;
         private StackPanel _u3Row;
-        private StackPanel _u4Row;
         private TextBlock _lblUartTitle;
         private ListBox _lstLanDevices;
         private TextBlock _lblScanStatus;
@@ -111,8 +109,8 @@ namespace C3DAPLinkTray
         private bool _suppressFlashEvents = true;
 
         // Pins controls
-        private ComboBox[] _pinCombos = new ComboBox[11];
-        private StackPanel[] _pinRows = new StackPanel[11];
+        private ComboBox[] _pinCombos = new ComboBox[9];
+        private StackPanel[] _pinRows = new StackPanel[9];
         private TextBlock _lblPinStatus;
         private readonly int[] _safeGpiosC3 = { 0, 1, 2, 3, 4, 5, 6, 7, 10, 20, 21 };
         private readonly int[] _safeGpiosS3 = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47 };
@@ -896,13 +894,12 @@ namespace C3DAPLinkTray
             cardConn.Child = connStack;
             stack.Children.Add(cardConn);
 
-            // Card 2: Multi-Channel UART Baudrate (2-CH on C3, 4-CH on S3)
+            // Card 2: Multi-Channel UART Baudrate (2-CH on C3, 3-CH on S3)
             var cardUart = new Border { Style = (Style)Resources["CardStyle"], Margin = new Thickness(0, 0, 0, 12) };
             var uartStack = new StackPanel();
             _lblUartTitle = BindT(MakeSectionTitle(""), "sec_uart");
             uartStack.Children.Add(_lblUartTitle);
             int[] bauds = { 9600, 19200, 38400, 57600, 115200, 230400, 460800, 500000, 921600, 1000000, 1500000, 2000000, 2500000 };
-            int[] baudsRmt = { 9600, 19200, 38400, 57600, 115200 };
 
             var u1Row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 6) };
             u1Row.Children.Add(new TextBlock { Text = "UART 1 (TCP :8080)", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center, Width = 155 });
@@ -926,7 +923,7 @@ namespace C3DAPLinkTray
             u2Row.Children.Add(btnB2);
             uartStack.Children.Add(u2Row);
 
-            _u3Row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
+            _u3Row = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
             _u3Row.Children.Add(new TextBlock { Text = "UART 3 (TCP :8082)", Foreground = Hex("#38BDF8"), VerticalAlignment = VerticalAlignment.Center, Width = 155 });
             _cmbBaud3 = new ComboBox { Width = 135, IsEditable = true };
             foreach (int b in bauds) _cmbBaud3.Items.Add(b.ToString());
@@ -936,17 +933,6 @@ namespace C3DAPLinkTray
             _u3Row.Children.Add(_cmbBaud3);
             _u3Row.Children.Add(btnB3);
             uartStack.Children.Add(_u3Row);
-
-            _u4Row = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
-            _u4Row.Children.Add(new TextBlock { Text = "UART 4 RMT (:8083)", Foreground = Hex("#A78BFA"), VerticalAlignment = VerticalAlignment.Center, Width = 155 });
-            _cmbBaud4 = new ComboBox { Width = 135, IsEditable = true };
-            foreach (int b in baudsRmt) _cmbBaud4.Items.Add(b.ToString());
-            _cmbBaud4.Text = "115200";
-            var btnB4 = BindB(new Button { Style = (Style)Resources["PrimaryBtn"], Margin = new Thickness(10, 0, 0, 0) }, "btn_apply");
-            btnB4.Click += (s, e) => { int v; if (int.TryParse(_cmbBaud4.Text.Trim(), out v)) _app.SetBaudrate(4, v); };
-            _u4Row.Children.Add(_cmbBaud4);
-            _u4Row.Children.Add(btnB4);
-            uartStack.Children.Add(_u4Row);
 
             cardUart.Child = uartStack;
             stack.Children.Add(cardUart);
@@ -1637,10 +1623,9 @@ namespace C3DAPLinkTray
                 "UART 1 TX (Port 8080):", "UART 1 RX (Port 8080):",
                 "SWD nRESET:", "SWD SWCLK:", "SWD SWDIO:",
                 "UART 2 TX (Port 8081):", "UART 2 RX (Port 8081):",
-                "UART 3 TX (Port 8082):", "UART 3 RX (Port 8082):",
-                "UART 4 RMT TX (:8083):", "UART 4 RMT RX (:8083):"
+                "UART 3 TX (Port 8082):", "UART 3 RX (Port 8082):"
             };
-            for (int i = 0; i < 11; i++)
+            for (int i = 0; i < 9; i++)
             {
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
                 row.Children.Add(new TextBlock
@@ -1858,15 +1843,14 @@ namespace C3DAPLinkTray
 
         public void UpdateChipCapabilities(string chip, int uartCount)
         {
-            bool isS3 = string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) || uartCount >= 4;
+            bool isS3 = string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) || uartCount >= 3;
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_u3Row != null) _u3Row.Visibility = isS3 ? Visibility.Visible : Visibility.Collapsed;
-                if (_u4Row != null) _u4Row.Visibility = isS3 ? Visibility.Visible : Visibility.Collapsed;
                 if (_lblUartTitle != null)
                 {
                     _lblUartTitle.Text = isS3
-                        ? (I18n.CurrentLang == "zh" ? "四路无线串口 — ESP32-S3（UART1-3 最高 2.5M / UART4 RMT 115200）" : "Quad Wireless UART — ESP32-S3 (UART1-3 2.5 Mbps / UART4 RMT 115200)")
+                        ? (I18n.CurrentLang == "zh" ? "三路高速硬件无线串口 — ESP32-S3（均支持最高 2.5 Mbps）" : "Triple High-Speed Hardware Wireless UART — ESP32-S3 (Up to 2.5 Mbps)")
                         : UT("sec_uart");
                 }
                 ConfigurePinsUiForChip(isS3);
@@ -1892,7 +1876,7 @@ namespace C3DAPLinkTray
             if (_pinsAreS3 == isS3 && _pinCombos[0] != null && _pinCombos[0].Items.Count > 0) return;
             _pinsAreS3 = isS3;
             int[] pool = isS3 ? _safeGpiosS3 : _safeGpiosC3;
-            for (int i = 0; i < 11; i++)
+            for (int i = 0; i < 9; i++)
             {
                 if (_pinRows[i] != null)
                     _pinRows[i].Visibility = (i < 7 || isS3) ? Visibility.Visible : Visibility.Collapsed;
@@ -2346,23 +2330,23 @@ namespace C3DAPLinkTray
                         _lblPinStatus.Text = "Read failed: " + err;
                         return;
                     }
-                    bool isS3 = string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) && vals.Length >= 11;
+                    bool isS3 = string.Equals(chip, "esp32s3", StringComparison.OrdinalIgnoreCase) && vals.Length >= 9;
                     ConfigurePinsUiForChip(isS3);
                     int[] pool = isS3 ? _safeGpiosS3 : _safeGpiosC3;
-                    int count = isS3 ? 11 : 7;
+                    int count = isS3 ? 9 : 7;
                     for (int i = 0; i < count; i++)
                     {
                         int idx = Array.IndexOf(pool, vals[i]);
                         if (idx >= 0) _pinCombos[i].SelectedIndex = idx;
                     }
-                    _lblPinStatus.Text = string.Format("Loaded live {0} GPIO pins from {1}", isS3 ? "ESP32-S3 (11 pins)" : "ESP32-C3 (7 pins)", _app.DeviceIp);
+                    _lblPinStatus.Text = string.Format("Loaded live {0} GPIO pins from {1}", isS3 ? "ESP32-S3 (9 pins)" : "ESP32-C3 (7 pins)", _app.DeviceIp);
                 }));
             });
         }
 
         private void SavePinsToDevice()
         {
-            int count = _pinsAreS3 ? 11 : 7;
+            int count = _pinsAreS3 ? 9 : 7;
             int[] pool = _pinsAreS3 ? _safeGpiosS3 : _safeGpiosC3;
             int[] chosen = new int[count];
             var seen = new HashSet<int>();

@@ -15,8 +15,6 @@ static board_pin_cfg_t s_pins = {
     .uart2_rx = PIN_TARGET_UART2_RX,
     .uart3_tx = PIN_TARGET_UART3_TX,
     .uart3_rx = PIN_TARGET_UART3_RX,
-    .uart4_tx = PIN_TARGET_UART4_TX,
-    .uart4_rx = PIN_TARGET_UART4_RX,
 };
 
 static bool is_allowed_gpio(int pin)
@@ -43,14 +41,13 @@ bool pin_config_validate(const board_pin_cfg_t *cfg)
 {
     if (!cfg) return false;
 #if CONFIG_IDF_TARGET_ESP32S3
-    int arr[11] = {
+    int arr[9] = {
         (int)cfg->swd_nrst, (int)cfg->swd_clk, (int)cfg->swd_dio,
         (int)cfg->uart1_tx, (int)cfg->uart1_rx,
         (int)cfg->uart2_tx, (int)cfg->uart2_rx,
-        (int)cfg->uart3_tx, (int)cfg->uart3_rx,
-        (int)cfg->uart4_tx, (int)cfg->uart4_rx
+        (int)cfg->uart3_tx, (int)cfg->uart3_rx
     };
-    const int n = 11;
+    const int n = 9;
 #else
     int arr[7] = {
         (int)cfg->swd_nrst, (int)cfg->swd_clk, (int)cfg->swd_dio,
@@ -93,8 +90,6 @@ void pin_config_init(void)
 #if CONFIG_IDF_TARGET_ESP32S3
     if (nvs_get_i32(nvs, "p_u3tx", &v) == ESP_OK) { loaded.uart3_tx = (gpio_num_t)v; has_saved = true; }
     if (nvs_get_i32(nvs, "p_u3rx", &v) == ESP_OK) { loaded.uart3_rx = (gpio_num_t)v; has_saved = true; }
-    if (nvs_get_i32(nvs, "p_u4tx", &v) == ESP_OK) { loaded.uart4_tx = (gpio_num_t)v; has_saved = true; }
-    if (nvs_get_i32(nvs, "p_u4rx", &v) == ESP_OK) { loaded.uart4_rx = (gpio_num_t)v; has_saved = true; }
 #endif
     nvs_close(nvs);
 
@@ -132,8 +127,6 @@ esp_err_t pin_config_save(const board_pin_cfg_t *cfg)
 #if CONFIG_IDF_TARGET_ESP32S3
     nvs_set_i32(nvs, "p_u3tx", (int32_t)cfg->uart3_tx);
     nvs_set_i32(nvs, "p_u3rx", (int32_t)cfg->uart3_rx);
-    nvs_set_i32(nvs, "p_u4tx", (int32_t)cfg->uart4_tx);
-    nvs_set_i32(nvs, "p_u4rx", (int32_t)cfg->uart4_rx);
 #endif
     err = nvs_commit(nvs);
     nvs_close(nvs);
