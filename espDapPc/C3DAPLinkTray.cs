@@ -1031,6 +1031,36 @@ namespace C3DAPLinkTray
             catch { return false; }
         }
 
+        internal List<string[]> ScanWifiOverUsb(string uid, out string errMsg)
+        {
+            var list = new List<string[]>();
+            errMsg = null;
+            try
+            {
+                string args = string.IsNullOrWhiteSpace(uid) ? "wifi-scan" : ("wifi-scan --uid " + uid);
+                var lines = RunPyocdHelper(args);
+                foreach (string line in lines)
+                {
+                    if (line.StartsWith("ERR:"))
+                    {
+                        errMsg = line.Substring(4).Trim();
+                        return list;
+                    }
+                    if (line.StartsWith("AP|"))
+                    {
+                        string[] parts = line.Split('|');
+                        if (parts.Length >= 4)
+                            list.Add(new[] { parts[1], parts[2], parts[3] });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                errMsg = ex.Message;
+            }
+            return list;
+        }
+
         internal bool SetWifiOverUsb(string uid, string ssid, string password, out string errMsg)
         {
             errMsg = null;

@@ -2244,9 +2244,9 @@ namespace C3DAPLinkTray
             bool isZh = (I18n.CurrentLang == "zh");
             var dlg = new Window
             {
-                Title = isZh ? "ESP32-S3 USB 一键配网" : "ESP32-S3 USB Wi-Fi Setup",
-                Width = 400,
-                Height = 265,
+                Title = isZh ? "ESP32-S3 USB 扫描配网" : "ESP32-S3 USB Wi-Fi Scan & Setup",
+                Width = 440,
+                Height = 455,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Owner = this,
                 ResizeMode = ResizeMode.NoResize,
@@ -2255,20 +2255,54 @@ namespace C3DAPLinkTray
                 FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI")
             };
             dlg.Resources.MergedDictionaries.Add(Resources.MergedDictionaries[0]);
-
-            var sp = new StackPanel { Margin = new Thickness(18) };
-            var lblInfo = new TextBlock
+            try
             {
-                Text = isZh
-                    ? string.Format("通过 USB 直接配置 ESP32-S3 ({0}) 的 2.4GHz Wi-Fi：", string.IsNullOrEmpty(uid) ? "USB" : uid)
-                    : string.Format("Configure 2.4GHz Wi-Fi on ESP32-S3 ({0}) via USB:", string.IsNullOrEmpty(uid) ? "USB" : uid),
-                Foreground = Hex("#94A3B8"),
+                string icoPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "esp32.ico");
+                if (File.Exists(icoPath))
+                    dlg.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(icoPath, UriKind.Absolute));
+            }
+            catch { }
+
+            var sp = new StackPanel { Margin = new Thickness(16) };
+
+            // Top scan header + Rescan button
+            var topDock = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var btnScan = new Button
+            {
+                Content = isZh ? "🔄 重新扫描" : "Rescan",
+                Style = (Style)Resources["SecondaryBtn"],
+                Padding = new Thickness(10, 4, 10, 4),
+                FontSize = 11.5
+            };
+            DockPanel.SetDock(btnScan, Dock.Right);
+            var lblScanSt = new TextBlock
+            {
+                Text = isZh ? "正在命令 S3 扫描附近 2.4GHz Wi-Fi..." : "Scanning nearby 2.4GHz Wi-Fi on S3...",
+                Foreground = Hex("#60A5FA"),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            topDock.Children.Add(btnScan);
+            topDock.Children.Add(lblScanSt);
+            sp.Children.Add(topDock);
+
+            // Scanned AP list
+            var lstAps = new ListBox
+            {
+                Height = 185,
+                Background = Hex("#070B14"),
+                Foreground = Hex("#E2E8F0"),
+                BorderBrush = Hex("#334155"),
+                BorderThickness = new Thickness(1),
+                FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
                 FontSize = 12,
                 Margin = new Thickness(0, 0, 0, 12)
             };
-            sp.Children.Add(lblInfo);
+            var apSsids = new List<string>();
+            sp.Children.Add(lstAps);
 
-            var r1 = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            // Selected SSID + Password inputs
+            var r1 = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
             r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r1.Children.Add(new TextBlock { Text = "Wi-Fi SSID:", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center });
@@ -2277,7 +2311,7 @@ namespace C3DAPLinkTray
             r1.Children.Add(txtSsid);
             sp.Children.Add(r1);
 
-            var r2 = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            var r2 = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
             r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             r2.Children.Add(new TextBlock { Text = isZh ? "Wi-Fi 密码:" : "Password:", Foreground = Hex("#E2E8F0"), VerticalAlignment = VerticalAlignment.Center });
@@ -2286,13 +2320,23 @@ namespace C3DAPLinkTray
             r2.Children.Add(txtPass);
             sp.Children.Add(r2);
 
+            lstAps.SelectionChanged += (s, e) =>
+            {
+                int idx = lstAps.SelectedIndex;
+                if (idx >= 0 && idx < apSsids.Count)
+                {
+                    txtSsid.Text = apSsids[idx];
+                    txtPass.Focus();
+                }
+            };
+
             var lblSt = new TextBlock
             {
-                Text = isZh ? "正在读取 S3 当前 Wi-Fi 配置..." : "Reading current Wi-Fi config from S3...",
-                Foreground = Hex("#60A5FA"),
+                Text = isZh ? "点击上方列表中的 2.4GHz 热点后输入密码即可连网。" : "Click a 2.4GHz network above, enter password, then Save.",
+                Foreground = Hex("#94A3B8"),
                 FontSize = 11.5,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 14)
+                Margin = new Thickness(0, 0, 0, 12)
             };
             sp.Children.Add(lblSt);
 
@@ -2307,10 +2351,11 @@ namespace C3DAPLinkTray
                 if (string.IsNullOrWhiteSpace(ssid))
                 {
                     lblSt.Foreground = Hex("#F87171");
-                    lblSt.Text = isZh ? "请输入 2.4GHz Wi-Fi 名称 (SSID)！" : "Please enter Wi-Fi SSID!";
+                    lblSt.Text = isZh ? "请先在列表中选择或输入 2.4GHz Wi-Fi 名称！" : "Please select or enter a Wi-Fi SSID!";
                     return;
                 }
                 btnSave.IsEnabled = false;
+                btnScan.IsEnabled = false;
                 lblSt.Foreground = Hex("#FBBF24");
                 lblSt.Text = isZh ? "正在通过 USB 写入 NVS..." : "Saving credentials over USB...";
                 Task.Run(() =>
@@ -2330,6 +2375,7 @@ namespace C3DAPLinkTray
                         else
                         {
                             btnSave.IsEnabled = true;
+                            btnScan.IsEnabled = true;
                             lblSt.Foreground = Hex("#F87171");
                             lblSt.Text = "✕ " + err;
                         }
@@ -2341,31 +2387,55 @@ namespace C3DAPLinkTray
             sp.Children.Add(btnRow);
             dlg.Content = sp;
 
-            // Pre-fill current SSID asynchronously
-            Task.Run(() =>
+            Action doScan = () =>
             {
-                string curSsid;
-                bool conn;
-                bool ok = _app.GetWifiFromUsb(uid, out curSsid, out conn);
-                dlg.Dispatcher.BeginInvoke(new Action(() =>
+                btnScan.IsEnabled = false;
+                lstAps.Items.Clear();
+                apSsids.Clear();
+                lblScanSt.Foreground = Hex("#FBBF24");
+                lblScanSt.Text = isZh ? "正在命令 S3 扫描附近 2.4GHz Wi-Fi（约 2 秒）..." : "Scanning 2.4GHz Wi-Fi on S3 (~2s)...";
+                Task.Run(() =>
                 {
-                    if (ok)
+                    string err;
+                    var aps = _app.ScanWifiOverUsb(uid, out err);
+                    dlg.Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        if (!string.IsNullOrEmpty(curSsid) && string.IsNullOrEmpty(txtSsid.Text))
-                            txtSsid.Text = curSsid;
-                        lblSt.Foreground = conn ? Hex("#34D399") : Hex("#94A3B8");
-                        lblSt.Text = isZh
-                            ? (conn ? ("当前已连接 Wi-Fi: " + curSsid) : (string.IsNullOrEmpty(curSsid) ? "当前尚未配置 Wi-Fi（仅支持 2.4GHz）" : ("当前已保存: " + curSsid + "（未连上）")))
-                            : (conn ? ("Connected to: " + curSsid) : "Not connected to Wi-Fi yet (2.4GHz only)");
-                    }
-                    else
-                    {
-                        lblSt.Foreground = Hex("#94A3B8");
-                        lblSt.Text = isZh ? "请输入 2.4GHz Wi-Fi 名称与密码（需刷最新 S3 固件）" : "Enter 2.4GHz Wi-Fi SSID & password";
-                    }
-                }));
-            });
+                        btnScan.IsEnabled = true;
+                        if (!string.IsNullOrEmpty(err))
+                        {
+                            lblScanSt.Foreground = Hex("#F87171");
+                            lblScanSt.Text = "✕ " + err;
+                            return;
+                        }
+                        if (aps.Count == 0)
+                        {
+                            lblScanSt.Foreground = Hex("#94A3B8");
+                            lblScanSt.Text = isZh ? "未扫描到 2.4GHz Wi-Fi，请点重新扫描" : "No 2.4GHz Wi-Fi found. Click Rescan.";
+                            return;
+                        }
+                        lblScanSt.Foreground = Hex("#34D399");
+                        lblScanSt.Text = isZh
+                            ? string.Format("共发现 {0} 个 2.4GHz 热点，点击选择：", aps.Count)
+                            : string.Format("Found {0} 2.4GHz network(s). Click to select:", aps.Count);
+                        foreach (var ap in aps)
+                        {
+                            string s = ap[0];
+                            int rssi = 0;
+                            int.TryParse(ap[1], out rssi);
+                            bool enc = (ap[2] != "0");
+                            string sig = (rssi > -55) ? (isZh ? "极强" : "Strong")
+                                       : (rssi > -70) ? (isZh ? "良好" : "Good")
+                                       : (rssi > -82) ? (isZh ? "一般" : "Fair")
+                                       : (isZh ? "较弱" : "Weak");
+                            apSsids.Add(s);
+                            lstAps.Items.Add(string.Format("{0} {1,-24}  {2} dBm ({3})", enc ? "🔒" : "🔓", s, rssi, sig));
+                        }
+                    }));
+                });
+            };
 
+            btnScan.Click += (s, e) => doScan();
+            dlg.Loaded += (s, e) => doScan();
             dlg.ShowDialog();
         }
 

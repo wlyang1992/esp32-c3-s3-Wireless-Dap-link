@@ -827,6 +827,9 @@ def main():
     p_ws.add_argument("--ssid", required=True, help="2.4GHz Wi-Fi SSID")
     p_ws.add_argument("--password", default="", help="Wi-Fi password (empty for open network)")
 
+    p_wsc = sub.add_parser("wifi-scan", help="Trigger ESP32-S3 to scan nearby 2.4GHz Wi-Fi networks over USB")
+    p_wsc.add_argument("--uid", default="", help="Optional USB serial number")
+
     args = parser.parse_args()
 
     def open_usb_vendor_iface(uid_str):
@@ -852,7 +855,7 @@ def main():
         iface.open()
         return iface
 
-    if args.cmd in ("pins-get", "pins-set", "offline-info", "offline-flash", "offline-erase", "reset", "wifi-get", "wifi-set"):
+    if args.cmd in ("pins-get", "pins-set", "offline-info", "offline-flash", "offline-erase", "reset", "wifi-get", "wifi-set", "wifi-scan"):
         iface = open_usb_vendor_iface(getattr(args, "uid", ""))
         if iface is None:
             print('{"ok":false,"err":"No USB CMSIS-DAP probe found"}', flush=True)
@@ -950,6 +953,24 @@ def main():
                     print('{"ok":false,"err":"USB 0x93 rejected (save failed)"}', flush=True)
                     sys.exit(2)
                 print('{"ok":true}', flush=True)
+            elif args.cmd == "wifi-scan":
+                iface.write([0x94, 0])
+                resp = iface.read()
+                if not resp or len(resp) < 7 or resp[0] != 0x94 or resp[1] != 0x00:
+                    print("ERR:USB 0x94 rejected (please flash latest S3 firmware)", flush=True)
+                    sys.exit(2)
+                total = resp[2]
+                for idx in range(total):
+                    if idx > 0:
+                        iface.write([0x94, idx])
+                        resp = iface.read()
+                        if not resp or len(resp) < 7 or resp[0] != 0x94 or resp[1] != 0x00:
+                            break
+                    rssi = resp[4] if resp[4] < 128 else (resp[4] - 256)
+                    enc = resp[5]
+                    slen = resp[6]
+                    ssid = bytes(resp[7:7 + slen]).decode("utf-8", errors="ignore").replace("|", " ")
+                    print(f"AP|{ssid}|{rssi}|{enc}", flush=True)
         finally:
             try:
                 iface.close()

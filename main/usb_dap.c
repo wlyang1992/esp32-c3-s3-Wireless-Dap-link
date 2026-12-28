@@ -292,6 +292,8 @@ static void usb_dap_task(void *arg)
     static char info_json[384];
     static int info_len = 0;
     static char pending_ssid[33] = {0};
+    static wifi_scan_item_t scan_items[20];
+    static int scan_cnt = 0;
 
     while (1) {
         if (tud_vendor_available() == 0) {
@@ -423,6 +425,31 @@ static void usb_dap_task(void *arg)
                 resp_buf[1] = 0xFF;
             }
             resp_len = 2;
+        } else if (req_buf[0] == 0x94) {
+            // Vendor 0x94: 触发 S3 扫描附近 2.4GHz Wi-Fi (idx=0 触发扫描, idx=1..N 读取缓存项)
+            uint8_t idx = (n >= 2) ? req_buf[1] : 0;
+            if (idx == 0) {
+                scan_cnt = wifi_manager_scan(scan_items, 20);
+                if (scan_cnt < 0) scan_cnt = 0;
+            }
+            resp_buf[0] = 0x94;
+            resp_buf[1] = 0x00;
+            resp_buf[2] = (uint8_t)scan_cnt;
+            resp_buf[3] = idx;
+            if (idx < (uint8_t)scan_cnt) {
+                uint8_t slen = (uint8_t)strlen(scan_items[idx].ssid);
+                if (slen > 32) slen = 32;
+                resp_buf[4] = (uint8_t)scan_items[idx].rssi;
+                resp_buf[5] = scan_items[idx].encrypted ? 1 : 0;
+                resp_buf[6] = slen;
+                if (slen > 0) memcpy(resp_buf + 7, scan_items[idx].ssid, slen);
+                resp_len = 7 + slen;
+            } else {
+                resp_buf[4] = 0;
+                resp_buf[5] = 0;
+                resp_buf[6] = 0;
+                resp_len = 7;
+            }
         } else {
             resp_len = dap_execute_command(req_buf, resp_buf);
             if (resp_len > 64) resp_len = 64;
