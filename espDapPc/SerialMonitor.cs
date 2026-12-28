@@ -657,6 +657,7 @@ namespace C3DAPLinkTray
 
             switch (e.Key)
             {
+                case Key.Space:  SendRawBytes(new byte[] { 0x20 }); e.Handled = true; break;
                 case Key.Enter:  SendRawBytes(new byte[] { 0x0D }); e.Handled = true; break;
                 case Key.Back:   SendRawBytes(new byte[] { 0x08 }); e.Handled = true; break;
                 case Key.Tab:    SendRawBytes(new byte[] { 0x09 }); e.Handled = true; break;
